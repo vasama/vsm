@@ -377,11 +377,18 @@ T* _vector_resize(_vector_base<A>& vector, size_t const new_size)
 
 	/**/ if (vsm_likely(new_size > old_size))
 	{
-		hole = _vector_reserve<T>(vector, new_size);
+		if (vsm_likely(new_size <= vector.m_capacity))
+		{
+			hole = vector.template _get_ptr<T>() + old_size;
+		}
+		else
+		{
+			hole = _vector_reserve<T>(vector, new_size);
+		}
 	}
 	else if (vsm_likely(new_size < old_size)) // NOLINT(readability-misleading-indentation)
 	{
-		std::destroy_n(vector.template _get_ptr<T>() + old_size, old_size - new_size);
+		std::destroy_n(vector.template _get_ptr<T>() + new_size, old_size - new_size);
 	}
 
 	vsm_vector_annotate(modify, vector, old_size, new_size);
@@ -585,7 +592,7 @@ void _vector_swap_2(_vector& small, _vector& large)
 {
 	T* const large_ptr = large._get_storage_ptr<T>();
 
-	T* const old_small_ptr = large._get_storage<T>();
+	T* const old_small_ptr = small._get_storage<T>();
 	T* const new_small_ptr = large._get_storage<T>();
 
 	vsm::uninitialized_relocate(
@@ -624,9 +631,9 @@ void _vector_swap(_vector_base<A>& lhs, _vector_base<A>& rhs)
 			{
 				vsm_vector_annotate(
 					modify,
-					lhs,
-					lhs.m_size,
-					rhs.m_size);
+					rhs,
+					rhs.m_size,
+					lhs.m_size);
 
 				vsm::uninitialized_relocate(
 					lhs_ptr,
@@ -635,17 +642,17 @@ void _vector_swap(_vector_base<A>& lhs, _vector_base<A>& rhs)
 
 				vsm_vector_annotate(
 					modify,
-					rhs,
-					rhs.m_size,
-					lhs.m_size);
+					lhs,
+					lhs.m_size,
+					rhs.m_size);
 			}
 			else if (rhs_ptr != rhs_end) // NOLINT(readability-misleading-indentation)
 			{
 				vsm_vector_annotate(
 					modify,
-					rhs,
-					rhs.m_size,
-					lhs.m_size);
+					lhs,
+					lhs.m_size,
+					rhs.m_size);
 
 				vsm::uninitialized_relocate(
 					rhs_ptr,
@@ -654,9 +661,9 @@ void _vector_swap(_vector_base<A>& lhs, _vector_base<A>& rhs)
 
 				vsm_vector_annotate(
 					modify,
-					lhs,
-					lhs.m_size,
-					rhs.m_size);
+					rhs,
+					rhs.m_size,
+					lhs.m_size);
 			}
 
 			std::swap(lhs.m_size, rhs.m_size);

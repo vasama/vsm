@@ -49,8 +49,9 @@ struct non_trivial : test::counted
 		return *this;
 	}
 
-	~non_trivial() // NOLINT(modernize-use-equals-default)
+	~non_trivial()
 	{
+		[[maybe_unused]] auto const volatile v = value;
 	}
 };
 
@@ -199,6 +200,32 @@ TEMPLATE_LIST_TEST_CASE("vector can be grown by resizing", "[container][vector]"
 		REQUIRE(vec.back().value == 0);
 
 		REQUIRE(vec.front().value == 42);
+	}
+	REQUIRE(instance_count.empty());
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"vector growing by resizing within its capacity does not reallocate",
+	"[container][vector]",
+	vector_types)
+{
+	test::scoped_count const instance_count;
+	{
+		TestType vec;
+		vec.reserve(10);
+
+		size_t const capacity = vec.capacity();
+		auto const* const data = vec.data();
+
+		vec.resize(1);
+		vec.front().value = 42;
+
+		vec.resize(capacity);
+		REQUIRE(vec.size() == capacity);
+		REQUIRE(vec.capacity() == capacity);
+		REQUIRE(vec.data() == data);
+		REQUIRE(vec.front().value == 42);
+		REQUIRE(vec.back().value == 0);
 	}
 	REQUIRE(instance_count.empty());
 }
