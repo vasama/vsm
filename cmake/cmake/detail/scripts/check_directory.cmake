@@ -43,7 +43,6 @@ find_unused_files("source" "sources")
 find_unused_files("visualizers" "visualizers")
 
 if(NOT "${unused_files}" STREQUAL "")
-	message("unused_files='${unused_files}'")
 	list(TRANSFORM unused_files PREPEND "  ")
 	list(TRANSFORM unused_files APPEND "\n")
 	string(JOIN "" unused_files ${unused_files})

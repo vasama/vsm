@@ -9,6 +9,7 @@ class Package(ConanFile):
 	version = "0.1"
 
 	package_type = "build-scripts"
+	exports_sources = "cmake/*"
 
 	def layout(self):
 		self.folders.generators = "build"

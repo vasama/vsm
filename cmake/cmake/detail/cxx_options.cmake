@@ -77,6 +77,19 @@ if("${vsm_compiler_frontend}" STREQUAL "GNU" OR DEFINED "gnu_prefix")
 				${gnu_prefix}-Wno-nested-anon-types
 				${gnu_prefix}-Wno-zero-length-array
 		)
+
+		# Clang 23 enabled -Wno-unused-template by default, but it has some false positives.
+		# Clang 24 is expected to revert this change.
+		if(
+			"${CMAKE_CXX_COMPILER_VERSION}" VERSION_GREATER_EQUAL 23 AND
+			"${CMAKE_CXX_COMPILER_VERSION}" VERSION_LESS 24)
+
+			target_compile_options(
+				vsm_detail_cxx_options
+				INTERFACE
+					${gnu_prefix}-Wno-unused-template
+			)
+		endif()
 	endif()
 endif()
 
