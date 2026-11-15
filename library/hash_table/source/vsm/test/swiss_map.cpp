@@ -2,6 +2,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <stdexcept>
 #include <string_view>
 #include <unordered_map>
 
@@ -11,7 +12,7 @@ namespace {
 
 void check_element(auto const& map, size_t const k, size_t const v)
 {
-	auto const e = map.find(k);
+	auto const e = map.find_ptr(k);
 	REQUIRE(e != nullptr);
 	CHECK(e->key == k);
 	CHECK(e->value == v);
@@ -46,6 +47,90 @@ TEST_CASE("swiss_map string_view", "[hash_table][swiss_table][swiss_map]")
 	swiss_map<std::string_view, size_t> m;
 	CHECK(m.insert("blah", 42u).inserted);
 	CHECK(m.at("blah") == 42u);
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map insert does not replace an existing element",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	map_type map;
+
+	auto const r1 = map.insert(size_t(1), 10u);
+	REQUIRE(r1.inserted);
+
+	auto const r2 = map.insert(size_t(1), 20u);
+	REQUIRE(!r2.inserted);
+	REQUIRE(r2.iterator == r1.iterator);
+
+	REQUIRE(map.size() == 1);
+	check_element(map, 1, 10);
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map erase of an absent key does nothing",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	map_type map;
+	REQUIRE(map.erase(size_t(1)) == 0);
+
+	REQUIRE(map.insert(size_t(1), 10u).inserted);
+	REQUIRE(map.erase(size_t(2)) == 0);
+	REQUIRE(map.size() == 1);
+	check_element(map, 1, 10);
+
+	REQUIRE(map.erase(size_t(1)) == 1);
+	REQUIRE(map.empty());
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map at throws for an absent key",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	map_type map;
+	REQUIRE(map.insert(size_t(1), 10u).inserted);
+
+	CHECK(map.at(size_t(1)) == 10u);
+	CHECK_THROWS_AS(map.at(size_t(2)), std::out_of_range);
+
+	map_type const& const_map = map;
+	CHECK(const_map.at(size_t(1)) == 10u);
+	CHECK_THROWS_AS(const_map.at(size_t(2)), std::out_of_range);
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map reserve allocates capacity up front",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	size_t const count = GENERATE(as<size_t>(), 1, 20, 100, 1000);
+
+	map_type map;
+	map.reserve(count);
+
+	size_t const capacity = map.capacity();
+	REQUIRE(capacity >= count);
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(map.insert(i, i).inserted);
+	}
+	REQUIRE(map.capacity() == capacity);
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		check_element(map, i, i);
+	}
 }
 
 TEMPLATE_LIST_TEST_CASE("swiss_map insert & find", "[hash_table][swiss_table][swiss_map]", map_types)

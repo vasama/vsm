@@ -4,6 +4,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <ranges>
+#include <stdexcept>
 #include <unordered_map>
 
 using namespace vsm;
@@ -77,6 +78,53 @@ TEMPLATE_LIST_TEST_CASE(
 	{
 		REQUIRE(p.key == static_cast<size_t>(i));
 		REQUIRE(p.value == 1000 + static_cast<size_t>(i));
+	}
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"array_map at throws for an absent key",
+	"[hash_table][array_table][array_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	map_type map;
+	REQUIRE(map.insert(size_t(1), 10u).inserted);
+
+	CHECK(map.at(size_t(1)) == 10u);
+	CHECK_THROWS_AS(map.at(size_t(2)), std::out_of_range);
+
+	map_type const& const_map = map;
+	CHECK(const_map.at(size_t(1)) == 10u);
+	CHECK_THROWS_AS(const_map.at(size_t(2)), std::out_of_range);
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"array_map reserve allocates capacity up front",
+	"[hash_table][array_table][array_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	size_t const count = GENERATE(as<size_t>(), 1, 20, 100, 1000);
+
+	map_type map;
+	map.reserve(count);
+
+	size_t const capacity = map.capacity();
+	REQUIRE(capacity >= count);
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(map.insert(i, i).inserted);
+	}
+	REQUIRE(map.capacity() == capacity);
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		auto const* const element = map.find_ptr(i);
+		REQUIRE(element != nullptr);
+		REQUIRE(element->value == i);
 	}
 }
 

@@ -378,11 +378,15 @@ void _array_table_shift_indices(
 	for (_array_table_bucket<I>& bucket : std::span(buckets, hash_mask + 1))
 	{
 		size_t const old_index = bucket.load_index();
-		size_t const new_index = old_index < min_index
-			? old_index
-			: old_index + static_cast<size_t>(index_shift);
 
-		bucket.store_index(static_cast<I>(new_index));
+		if (old_index != std::numeric_limits<I>::max())
+		{
+			size_t const new_index = old_index < min_index
+				? old_index
+				: old_index + static_cast<size_t>(index_shift);
+
+			bucket.store_index(static_cast<I>(new_index));
+		}
 	}
 }
 
@@ -392,7 +396,7 @@ void _array_table_shift_buckets(
 	size_t const hash_mask,
 	size_t empty_bucket_index)
 {
-	vsm_assert(buckets[empty_bucket_index].index == std::numeric_limits<I>::max());
+	vsm_assert(buckets[empty_bucket_index].load_index() == std::numeric_limits<I>::max());
 
 	for (size_t prev_bucket_index = empty_bucket_index;;)
 	{
