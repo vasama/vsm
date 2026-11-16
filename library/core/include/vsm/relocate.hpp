@@ -281,7 +281,6 @@ OutputIterator uninitialized_relocate(
 		vsm_except_catch(...)
 		{
 			std::destroy(out_beg, c_out_pos);
-			++src_beg;
 			std::destroy(c_src_beg, src_end);
 			vsm_except_rethrow;
 		}
@@ -336,9 +335,7 @@ std::pair<SourceIterator, OutputIterator> uninitialized_relocate_n(
 
 		vsm_except_try
 		{
-			vsm_clang_diagnostic(push)
-			vsm_clang_diagnostic(ignored "-Wfor-loop-analysis")
-			for (; c_n > 0; --n, (void)++out_pos)
+			for (; c_n > 0; --n, (void)++src_beg, (void)++out_pos)
 			{
 				if constexpr (use_trivial_copy)
 				{
@@ -355,14 +352,11 @@ std::pair<SourceIterator, OutputIterator> uninitialized_relocate_n(
 					std::destroy_at(p);
 				}
 			}
-			vsm_clang_diagnostic(pop)
 			return { c_src_beg, c_out_pos };
 		}
 		vsm_except_catch(...)
 		{
 			std::destroy(out_beg, c_out_pos);
-			++src_beg;
-			--n;
 			std::destroy_n(c_src_beg, c_n);
 			vsm_except_rethrow;
 		}
