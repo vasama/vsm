@@ -1,11 +1,16 @@
 #pragma once
 
 #include <vsm/concepts.hpp>
+#include <vsm/detail/standard_fwd.hpp>
 #include <vsm/standard.hpp>
 #include <vsm/tag_invoke.hpp>
 #include <vsm/type_traits.hpp>
 
+#include <array>
 #include <bit>
+#include <iterator>
+#include <string>
+#include <string_view>
 #include <tuple>
 
 #include <cstddef>
@@ -48,10 +53,13 @@ T mix_unsigned_integer(T state, std::unsigned_integral auto value)
 struct hash_append_cpo;
 
 template<typename T, typename State>
-concept hash_appendable_to =
+concept _hash_appendable_to =
 	tag_invocable<hash_append_cpo, State&, T const&> ||
 	is_trivially_hashable_v<T> ||
 	requires (T const& value) { std::hash<T>()(value); };
+
+template<typename T, typename State>
+concept hash_appendable_to = _hash_appendable_to<std::remove_cvref_t<T>, State>;
 
 
 struct hash_append_bits_cpo
@@ -90,6 +98,63 @@ static constexpr hash_append_bits_cpo hash_append_bits = {};
 template<typename State, typename... Ts, size_t... Is>
 void hash_append_tuple(State& state, std::tuple<Ts...> const& tuple, std::index_sequence<Is...>);
 
+template<typename State, typename T>
+void hash_append_sequence(State& state, T const* data, size_t size);
+
+template<
+	typename State,
+	typename Key,
+	typename T,
+	typename Compare,
+	typename KeyContainer,
+	typename MappedContainer>
+void hash_append_standard(
+	State& state,
+	std::flat_map<Key, T, Compare, KeyContainer, MappedContainer> const& map);
+
+template<
+	typename State,
+	typename Key,
+	typename T,
+	typename Compare,
+	typename KeyContainer,
+	typename MappedContainer>
+void hash_append_standard(
+	State& state,
+	std::flat_multimap<Key, T, Compare, KeyContainer, MappedContainer> const& map);
+
+template<typename State, typename Key, typename Compare, typename KeyContainer>
+void hash_append_standard(
+	State& state,
+	std::flat_multiset<Key, Compare, KeyContainer> const& set);
+
+template<typename State, typename Key, typename Compare, typename KeyContainer>
+void hash_append_standard(State& state, std::flat_set<Key, Compare, KeyContainer> const& set);
+
+template<typename State, typename T, size_t Capacity>
+void hash_append_standard(State& state, std::inplace_vector<T, Capacity> const& vector);
+
+template<typename State, typename Key, typename T, typename Compare, typename Allocator>
+void hash_append_standard(State& state, std::map<Key, T, Compare, Allocator> const& map);
+
+template<typename State, typename Key, typename T, typename Compare, typename Allocator>
+void hash_append_standard(State& state, std::multimap<Key, T, Compare, Allocator> const& map);
+
+template<typename State, typename Key, typename Compare, typename Allocator>
+void hash_append_standard(State& state, std::multiset<Key, Compare, Allocator> const& set);
+
+template<typename State, typename T>
+void hash_append_standard(State& state, std::optional<T> const& optional);
+
+template<typename State, typename Key, typename Compare, typename Allocator>
+void hash_append_standard(State& state, std::set<Key, Compare, Allocator> const& set);
+
+template<typename State, typename... Ts>
+void hash_append_standard(State& state, std::variant<Ts...> const& variant);
+
+template<typename State, typename T, typename Allocator>
+void hash_append_standard(State& state, std::vector<T, Allocator> const& vector);
+
 struct hash_append_cpo
 {
 	template<typename State>
@@ -108,6 +173,7 @@ struct hash_append_cpo
 	}
 
 	template<typename State, std::floating_point T>
+		requires not_same_as<T, long double>
 	friend void tag_invoke(hash_append_cpo, State& state, T value)
 	{
 		if (value == static_cast<T>(0.0))
@@ -119,10 +185,7 @@ struct hash_append_cpo
 	}
 
 	template<typename State, typename T, size_t Size>
-	friend void tag_invoke(hash_append_cpo, State& state, T const(& array)[Size])
-	{
-		hash_append_cpo()(state, static_cast<T const*>(array), static_cast<T const*>(array) + Size);
-	}
+	friend void tag_invoke(hash_append_cpo, State& state, T const(& array)[Size]) = delete;
 
 	template<typename State, object_pointer Pointer>
 	friend void tag_invoke(hash_append_cpo, State& state, Pointer const ptr)
@@ -132,10 +195,153 @@ struct hash_append_cpo
 		hash_append_bits(state, static_cast<void const*>(data), sizeof(data));
 	}
 
-	template<typename State, std::ranges::range Range>
-	friend void tag_invoke(hash_append_cpo, State& state, Range const& range)
+	template<typename State, hash_appendable_to<State> T, size_t Size>
+	friend void tag_invoke(hash_append_cpo, State& state, std::array<T, Size> const& array)
 	{
-		hash_append_cpo()(state, std::ranges::begin(range), std::ranges::end(range));
+		detail::hash_append_sequence(state, array.data(), Size);
+	}
+
+	template<typename State, hash_appendable_to<State> T, typename Allocator>
+		requires not_same_as<T, bool>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::vector<T, Allocator> const& vector)
+	{
+		detail::hash_append_standard(state, vector);
+	}
+
+	template<typename State, hash_appendable_to<State> T, size_t Capacity>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::inplace_vector<T, Capacity> const& vector)
+	{
+		detail::hash_append_standard(state, vector);
+	}
+
+	template<typename State, hash_appendable_to<State> Key, typename Compare, typename Allocator>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::set<Key, Compare, Allocator> const& set)
+	{
+		detail::hash_append_standard(state, set);
+	}
+
+	template<typename State, hash_appendable_to<State> Key, typename Compare, typename Allocator>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::multiset<Key, Compare, Allocator> const& set)
+	{
+		detail::hash_append_standard(state, set);
+	}
+
+	template<
+		typename State,
+		hash_appendable_to<State> Key,
+		hash_appendable_to<State> T,
+		typename Compare,
+		typename Allocator>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::map<Key, T, Compare, Allocator> const& map)
+	{
+		detail::hash_append_standard(state, map);
+	}
+
+	template<
+		typename State,
+		hash_appendable_to<State> Key,
+		hash_appendable_to<State> T,
+		typename Compare,
+		typename Allocator>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::multimap<Key, T, Compare, Allocator> const& map)
+	{
+		detail::hash_append_standard(state, map);
+	}
+
+	template<typename State, hash_appendable_to<State> Key, typename Compare, typename KeyContainer>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::flat_set<Key, Compare, KeyContainer> const& set)
+	{
+		detail::hash_append_standard(state, set);
+	}
+
+	template<typename State, hash_appendable_to<State> Key, typename Compare, typename KeyContainer>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::flat_multiset<Key, Compare, KeyContainer> const& set)
+	{
+		detail::hash_append_standard(state, set);
+	}
+
+	template<
+		typename State,
+		hash_appendable_to<State> Key,
+		hash_appendable_to<State> T,
+		typename Compare,
+		typename KeyContainer,
+		typename MappedContainer>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::flat_map<Key, T, Compare, KeyContainer, MappedContainer> const& map)
+	{
+		detail::hash_append_standard(state, map);
+	}
+
+	template<
+		typename State,
+		hash_appendable_to<State> Key,
+		hash_appendable_to<State> T,
+		typename Compare,
+		typename KeyContainer,
+		typename MappedContainer>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::flat_multimap<Key, T, Compare, KeyContainer, MappedContainer> const& map)
+	{
+		detail::hash_append_standard(state, map);
+	}
+
+	template<typename State, hash_appendable_to<State> T, typename Allocator>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::basic_string<T, std::char_traits<T>, Allocator> const& string)
+	{
+		detail::hash_append_sequence(state, string.data(), string.size());
+	}
+
+	template<typename State, hash_appendable_to<State> T>
+	friend void tag_invoke(
+		hash_append_cpo,
+		State& state,
+		std::basic_string_view<T, std::char_traits<T>> const string)
+	{
+		detail::hash_append_sequence(state, string.data(), string.size());
+	}
+
+	template<typename State, hash_appendable_to<State> T>
+	friend void tag_invoke(hash_append_cpo, State& state, std::optional<T> const& optional)
+	{
+		detail::hash_append_standard(state, optional);
+	}
+
+	template<typename State, hash_appendable_to<State>... Ts>
+	friend void tag_invoke(hash_append_cpo, State& state, std::variant<Ts...> const& variant)
+	{
+		detail::hash_append_standard(state, variant);
 	}
 
 	template<typename State, hash_appendable_to<State> First, hash_appendable_to<State> Second>
@@ -211,6 +417,13 @@ void hash_append_tuple(State& state, std::tuple<Ts...> const& tuple, std::index_
 	(detail::hash_append(state, std::get<Is>(tuple)), ...);
 }
 
+template<typename State, typename T>
+void hash_append_sequence(State& state, T const* const data, size_t const size)
+{
+	detail::hash_append(state, data, data + size);
+	detail::hash_append(state, size);
+}
+
 } // namespace detail
 
 using detail::is_trivially_hashable_v;
@@ -224,6 +437,9 @@ using detail::is_trivially_hashable_v;
 using detail::hash_append_bits;
 using detail::hash_appendable_to;
 using detail::hash_append;
+
+using detail::hash_append_tuple;
+using detail::hash_append_sequence;
 
 
 struct default_hash_policy {};

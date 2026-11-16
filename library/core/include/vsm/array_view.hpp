@@ -40,9 +40,10 @@ public:
 	using array_view_base<array_view<T>, T>::array_view_base;
 
 	template<typename State>
+		requires hash_appendable_to<T, State>
 	friend void tag_invoke(decltype(hash_append), State& state, array_view const& view)
 	{
-		hash_append(state, view.begin(), view.end());
+		hash_append_sequence(state, view.data(), view.size());
 	}
 };
 

@@ -28,6 +28,15 @@ vsm_add_library(
 		include/vsm/function_ptr.hpp
 		include/vsm/functional.hpp
 		include/vsm/hash.hpp
+		include/vsm/hash/standard.hpp
+		include/vsm/hash/standard/flat_map.hpp
+		include/vsm/hash/standard/flat_set.hpp
+		include/vsm/hash/standard/inplace_vector.hpp
+		include/vsm/hash/standard/map.hpp
+		include/vsm/hash/standard/optional.hpp
+		include/vsm/hash/standard/set.hpp
+		include/vsm/hash/standard/variant.hpp
+		include/vsm/hash/standard/vector.hpp
 		include/vsm/int128.hpp
 		include/vsm/lazy.hpp
 		include/vsm/lift.hpp
@@ -54,6 +63,7 @@ vsm_add_library(
 		include/vsm/detail/categories.hpp
 		include/vsm/detail/msvc_delete.hpp
 		include/vsm/detail/span.hpp
+		include/vsm/detail/standard_fwd.hpp
 		include/vsm/detail/start_lifetime_as.hpp
 
 		include/vsm/detail/atomic/x86_64.hpp
