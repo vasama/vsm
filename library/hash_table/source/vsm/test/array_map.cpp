@@ -3,9 +3,14 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <array>
+#include <cstdint>
 #include <ranges>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
 
 using namespace vsm;
 
@@ -176,6 +181,166 @@ TEMPLATE_LIST_TEST_CASE(
 	REQUIRE(std::ranges::equal(
 		std::views::iota(static_cast<size_t>(0), count),
 		vsm_map | std::views::transform([](auto const& x) { return x.value; })));
+}
+
+template<typename Map, typename Key>
+concept can_find = requires (Map const& map, Key const& key) { map.find(key); };
+
+// If the key type is trivially copyable, keys which are implicitly convertible to it are
+// accepted. They are converted in the caller, so that the caller's conversion warnings apply.
+static_assert(can_find<array_map<uint32_t, size_t>, uint32_t>);
+static_assert(can_find<array_map<uint32_t, size_t>, uint8_t>);
+static_assert(can_find<array_map<uint32_t, size_t>, int32_t>);
+static_assert(can_find<array_map<uint32_t, size_t>, uint64_t>);
+static_assert(can_find<array_map<uint8_t, size_t>, int>);
+
+// Strings and arrays are normalized to array views, which share the key concept T[], so they are
+// used without conversion.
+static_assert(can_find<array_map<std::string, size_t>, std::string>);
+static_assert(can_find<array_map<std::string, size_t>, std::string_view>);
+static_assert(can_find<array_map<std::string, size_t>, char[4]>);
+static_assert(can_find<array_map<std::string, size_t>, std::vector<char>>);
+static_assert(can_find<array_map<std::string, size_t>, std::array<char, 4>>);
+static_assert(can_find<array_map<std::vector<int>, size_t>, std::array<int, 3>>);
+
+// Other keys are rejected, including keys which would have to be converted to a key type which is
+// not trivially copyable.
+static_assert(!can_find<array_map<std::string, size_t>, char const*>);
+static_assert(!can_find<array_map<std::string, size_t>, std::wstring_view>);
+static_assert(!can_find<array_map<std::vector<int>, size_t>, int[3]>);
+static_assert(!can_find<array_map<std::vector<int>, size_t>, std::vector<long>>);
+
+TEST_CASE(
+	"array_map with string keys can be accessed with lookup keys of other string types",
+	"[hash_table][array_table][array_map]")
+{
+	array_map<std::string, size_t> map;
+	REQUIRE(map.insert(std::string("abc"), 10u).inserted);
+
+	auto const check = [&](auto const& key)
+	{
+		auto const* const element = map.find_ptr(key);
+		REQUIRE(element != nullptr);
+		REQUIRE(element->value == 10u);
+	};
+
+	check(std::string("abc"));
+	check(std::string_view("abc"));
+	check("abc");
+	check(std::vector<char>{ 'a', 'b', 'c' });
+	check(std::array<char, 3>{ 'a', 'b', 'c' });
+
+	REQUIRE(map.find_ptr(std::string_view("ab")) == nullptr);
+	REQUIRE(map.find_ptr("abcd") == nullptr);
+}
+
+TEST_CASE(
+	"array_map with vector keys can be accessed with lookup keys of other array types",
+	"[hash_table][array_table][array_map]")
+{
+	array_map<std::vector<int>, size_t> map;
+	REQUIRE(map.insert(std::vector<int>{ 1, 2, 3 }, 10u).inserted);
+
+	REQUIRE(map.find_ptr(std::array<int, 3>{ 1, 2, 3 }) != nullptr);
+	REQUIRE(map.find_ptr(std::array<int, 2>{ 1, 2 }) == nullptr);
+}
+
+TEST_CASE(
+	"array_map elements can be erased with a lookup key of a different type",
+	"[hash_table][array_table][array_map]")
+{
+	array_map<std::string, size_t> map;
+
+	// Long enough not to fit in the small string buffer.
+	std::string const key(40, 'x');
+	REQUIRE(map.insert(key, 10u).inserted);
+
+	REQUIRE(map.erase(std::string_view(key)) == 1);
+	REQUIRE(map.empty());
+}
+
+TEST_CASE(
+	"array_map keys of other types are converted to the key type",
+	"[hash_table][array_table][array_map]")
+{
+	array_map<size_t, size_t> map;
+
+	REQUIRE(map.insert(1u, 10u).inserted);
+	REQUIRE(!map.insert(size_t(1), 20u).inserted);
+	REQUIRE(!map.insert(static_cast<uint8_t>(1)).inserted);
+	REQUIRE(!map.try_emplace(static_cast<uint8_t>(1), 30u).inserted);
+	REQUIRE(map.size() == 1);
+
+	auto const check = [&](size_t const value)
+	{
+		REQUIRE(map.find_ptr(1u) != nullptr);
+		REQUIRE(map.find_ptr(1u)->value == value);
+		REQUIRE(map.at(1u) == value);
+		REQUIRE(*map.at_ptr(1u) == value);
+		REQUIRE(map.at_unchecked(1u) == value);
+		REQUIRE(map.count(1u) == 1);
+		REQUIRE(map.contains(static_cast<uint8_t>(1)));
+		REQUIRE(!map.contains(2u));
+	};
+	check(10);
+
+	REQUIRE(!map.insert_or_assign(1u, 40u).inserted);
+	check(40);
+
+	// The element is stored with the hash of the key type, so it is still found after a rehash.
+	size_t const capacity = map.capacity();
+	for (size_t i = 100; map.capacity() == capacity; ++i)
+	{
+		REQUIRE(map.insert(i, i).inserted);
+	}
+	check(40);
+
+	REQUIRE(map.find(1u) != map.end());
+	REQUIRE(map.erase(2u) == 0);
+	REQUIRE(map.erase(1u) == 1);
+	REQUIRE(map.find(1u) == map.end());
+}
+
+TEST_CASE(
+	"array_map with 8-bit keys can be accessed with int keys",
+	"[hash_table][array_table][array_map]")
+{
+	array_map<uint8_t, size_t> map;
+
+	REQUIRE(map.insert(0, 10u).inserted);
+	REQUIRE(!map.insert(0, 20u).inserted);
+	REQUIRE(map.find(0) != map.end());
+	REQUIRE(map.find(0)->value == 10u);
+	REQUIRE(map.find(1) == map.end());
+	REQUIRE(map.erase(0) == 1);
+	REQUIRE(map.find(0) == map.end());
+}
+
+TEST_CASE(
+	"array_map with string keys can be accessed with keys of the key type",
+	"[hash_table][array_table][array_map]")
+{
+	array_map<std::string, size_t> map;
+
+	std::string const key = "abc";
+	REQUIRE(map.insert(key, 10u).inserted);
+	REQUIRE(!map.insert(std::string("abc"), 20u).inserted);
+	REQUIRE(!map.try_emplace(key, 30u).inserted);
+	REQUIRE(map.size() == 1);
+
+	REQUIRE(map.find(key) != map.end());
+	REQUIRE(map.find_ptr(key) != nullptr);
+	REQUIRE(map.at(key) == 10u);
+	REQUIRE(*map.at_ptr(key) == 10u);
+	REQUIRE(map.at_unchecked(key) == 10u);
+	REQUIRE(map.count(key) == 1);
+	REQUIRE(map.contains(key));
+
+	REQUIRE(!map.insert_or_assign(key, 40u).inserted);
+	REQUIRE(map.at(key) == 40u);
+
+	REQUIRE(map.erase(key) == 1);
+	REQUIRE(map.empty());
 }
 
 } // namespace

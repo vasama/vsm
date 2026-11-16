@@ -2,6 +2,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <cstdint>
 #include <ranges>
 
 using namespace vsm;
@@ -30,7 +31,7 @@ TEMPLATE_LIST_TEST_CASE(
 	set_type const set;
 	CHECK(set.empty());
 	CHECK(set.size() == 0);
-	CHECK(!set.contains(0u));
+	CHECK(!set.contains(size_t(0)));
 }
 
 TEMPLATE_LIST_TEST_CASE(
@@ -72,6 +73,28 @@ TEMPLATE_LIST_TEST_CASE(
 		REQUIRE(set.contains(i) == (i % 2 != 0));
 	}
 	REQUIRE(set.size() == count / 2);
+}
+
+TEST_CASE(
+	"array_set keys of other types are converted to the key type",
+	"[hash_table][array_table][array_set]")
+{
+	array_set<size_t> set;
+
+	REQUIRE(set.insert(1u).inserted);
+	REQUIRE(!set.insert(size_t(1)).inserted);
+	REQUIRE(!set.insert_or_assign(static_cast<uint8_t>(1)).inserted);
+	REQUIRE(set.size() == 1);
+
+	REQUIRE(set.find_ptr(1u) != nullptr);
+	REQUIRE(set.count(1u) == 1);
+	REQUIRE(set.contains(static_cast<uint8_t>(1)));
+	REQUIRE(!set.contains(2u));
+
+	REQUIRE(set.find(1u) != set.end());
+	REQUIRE(set.erase(2u) == 0);
+	REQUIRE(set.erase(1u) == 1);
+	REQUIRE(set.find(1u) == set.end());
 }
 
 } // namespace

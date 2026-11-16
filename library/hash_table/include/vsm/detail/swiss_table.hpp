@@ -599,8 +599,9 @@ std::pair<void*, size_t> _swiss_table_find_1(
 			bool const is_equal = static_cast<P const&>(table.m_policies).comparator(
 				key,
 				vsm::normalize_key(
-					static_cast<P const&>(table.m_policies)
-						.key_selector(*reinterpret_cast<TK const*>(slot))));
+					detail::select_table_key<TK>(
+						static_cast<P const&>(table.m_policies).key_selector,
+						*reinterpret_cast<TK const*>(slot))));
 
 			if (vsm_likely(is_equal))
 			{
@@ -656,8 +657,9 @@ void _swiss_table_refresh(_swiss_table_with_policies<P>& table)
 
 		size_t const hash = static_cast<P const&>(table.m_policies)
 			.hasher(vsm::normalize_key(
-				static_cast<P const&>(table.m_policies)
-					.key_selector(*reinterpret_cast<K const*>(old_slot))));
+				detail::select_table_key<K>(
+					static_cast<P const&>(table.m_policies).key_selector,
+					*reinterpret_cast<K const*>(old_slot))));
 
 		size_t const new_index = _swiss_table_find_free(ctrl, capacity, hash);
 
@@ -729,8 +731,9 @@ void _swiss_table_rehash(
 
 		size_t const hash = static_cast<P const&>(old_table.m_policies)
 			.hasher(vsm::normalize_key(
-				static_cast<P const&>(old_table.m_policies)
-					.key_selector(*reinterpret_cast<K const*>(old_slot))));
+				detail::select_table_key<K>(
+					static_cast<P const&>(old_table.m_policies).key_selector,
+					*reinterpret_cast<K const*>(old_slot))));
 
 		size_t const new_slot_index = _swiss_table_find_free(new_ctrl, new_capacity, hash);
 		_swiss_table_ctrl_set_2(new_ctrl, new_capacity, new_slot_index, _swiss_table_hash_2(hash));
@@ -903,20 +906,7 @@ insert_result<void*> _swiss_table_insert(
 	return { _swiss_table_insert_1(table, SizeofT, hash, resize), true };
 }
 
-void _swiss_table_erase_1(_swiss_table& table, size_t sizeof_t, size_t slot_index);
-
-template<size_t SizeofT, typename TK, typename UK, typename P>
-void* _swiss_table_erase(_swiss_table_with_policies<P>& table, size_t const hash, input_t<UK> key)
-{
-	auto const [slot, slot_index] = _swiss_table_find_1<SizeofT, TK, UK>(table, hash, key);
-
-	if (slot != nullptr)
-	{
-		_swiss_table_erase_1(table, SizeofT, slot_index);
-	}
-
-	return slot;
-}
+void _swiss_table_erase(_swiss_table& table, size_t sizeof_t, size_t slot_index);
 
 template<typename T>
 void _swiss_table_destroy_elements(_swiss_table& table) noexcept
@@ -1359,7 +1349,7 @@ public:
 	template<hash_table_key<_swiss_table_base_impl> Key>
 	[[nodiscard]] single_iterator find(Key const& key)
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
@@ -1375,7 +1365,7 @@ public:
 	template<hash_table_key<_swiss_table_base_impl> Key>
 	[[nodiscard]] const_single_iterator find(Key const& key) const
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
@@ -1392,22 +1382,24 @@ public:
 	template<hash_table_key<_swiss_table_base_impl> Key>
 	size_t erase(Key const& key)
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
-		void* const storage = _swiss_table_erase<sizeof(T), Key, k_type>(
+		auto const [slot, slot_index] = _swiss_table_find_1<sizeof(T), K, k_type>(
 			*this,
 			static_cast<P const&>(this->m_policies)
 				.hasher(static_cast<k_type const&>(k_canonical)),
 			k_canonical);
 
-		if (storage == nullptr)
+		if (slot == nullptr)
 		{
 			return 0;
 		}
 
-		std::destroy_at(static_cast<T*>(storage));
+		std::destroy_at(static_cast<T*>(slot));
+		_swiss_table_erase(*this, sizeof(T), slot_index);
+
 		return 1;
 	}
 
@@ -1443,11 +1435,11 @@ protected:
 	template<typename Key>
 	[[nodiscard]] insert_result insert_uninitialized(Key const& key)
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
-		auto const [storage, inserted] = _swiss_table_insert<sizeof(T), Key, k_type>(
+		auto const [storage, inserted] = _swiss_table_insert<sizeof(T), K, k_type>(
 			*this,
 			static_cast<P const&>(this->m_policies)
 				.hasher(static_cast<k_type const&>(k_canonical)),

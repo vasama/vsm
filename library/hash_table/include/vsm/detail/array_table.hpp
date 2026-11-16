@@ -459,8 +459,9 @@ _array_table_find_t _array_table_find_1(
 			bool const is_equal = static_cast<P const&>(table.m_policies).comparator(
 				key,
 				vsm::normalize_key(
-					static_cast<P const&>(table.m_policies)
-						.key_selector(*reinterpret_cast<TK const*>(slot))));
+					detail::select_table_key<TK>(
+						static_cast<P const&>(table.m_policies).key_selector,
+						*reinterpret_cast<TK const*>(slot))));
 
 			if (is_equal)
 			{
@@ -975,7 +976,7 @@ public:
 	template<hash_table_key<_array_table_base_impl> Key>
 	[[nodiscard]] iterator find(Key const& key)
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
@@ -993,7 +994,7 @@ public:
 	template<hash_table_key<_array_table_base_impl> Key>
 	[[nodiscard]] const_single_iterator find(Key const& key) const
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
@@ -1012,7 +1013,7 @@ public:
 	template<hash_table_key<_array_table_base_impl> Key>
 	size_t erase(Key const& key)
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
@@ -1067,11 +1068,11 @@ protected:
 	template<typename Key>
 	[[nodiscard]] insert_result insert_uninitialized(Key const& key)
 	{
-		decltype(auto) k = detail::get_lookup_key<K>(this->m_policies.key_selector, key);
+		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
-		auto const [storage, inserted] = _array_table_insert<sizeof(T), Key, k_type>(
+		auto const [storage, inserted] = _array_table_insert<sizeof(T), K, k_type>(
 			*this,
 			static_cast<P const&>(this->m_policies)
 				.hasher(static_cast<k_type const&>(k_canonical)),

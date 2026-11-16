@@ -2,6 +2,9 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <cstdint>
+#include <string>
+
 using namespace vsm;
 
 TEST_CASE("swiss_table lookups probe past full groups", "[hash_table][swiss_table]")
@@ -47,4 +50,144 @@ TEST_CASE("swiss_table full tombs", "[hash_table][swiss_table]")
 		REQUIRE(set.insert(k).inserted);
 		REQUIRE(set.erase(k));
 	}
+}
+
+TEST_CASE(
+	"swiss_set keys of other types are converted to the key type",
+	"[hash_table][swiss_table][swiss_set]")
+{
+	swiss_set<size_t> set;
+
+	REQUIRE(set.insert(1u).inserted);
+	REQUIRE(!set.insert(size_t(1)).inserted);
+	REQUIRE(!set.insert_or_assign(static_cast<uint8_t>(1)).inserted);
+	REQUIRE(set.size() == 1);
+
+	REQUIRE(set.find_ptr(1u) != nullptr);
+	REQUIRE(set.count(1u) == 1);
+	REQUIRE(set.contains(static_cast<uint8_t>(1)));
+	REQUIRE(!set.contains(2u));
+
+	REQUIRE(set.find(1u) != set.end());
+	REQUIRE(set.erase(2u) == 0);
+	REQUIRE(set.erase(1u) == 1);
+	REQUIRE(set.find(1u) == set.end());
+}
+
+namespace {
+
+struct person
+{
+	static inline size_t constructions = 0;
+
+	std::string name;
+
+	person(std::string n) // implicit
+		: name(std::move(n))
+	{
+		++constructions;
+	}
+};
+
+struct person_by_name
+{
+	std::string const& operator()(person const& p) const
+	{
+		return p.name;
+	}
+};
+
+struct person_by_name_generic
+{
+	template<typename T>
+	decltype(auto) operator()(T const& p) const
+	{
+		return (p.name);
+	}
+};
+
+struct person_ref
+{
+	std::string const* name;
+};
+
+struct person_by_name_tagged
+{
+	std::string const& operator()(homogeneous_key_t, key_ref<person> const p) const
+	{
+		return p.get().name;
+	}
+
+	std::string const& operator()(heterogeneous_key_t, key_ref<person_ref> const p) const
+	{
+		return *p.get().name;
+	}
+};
+
+std::string long_name(size_t const i)
+{
+	return std::string(40, 'x') + std::to_string(i);
+}
+
+template<typename Set>
+void insert_people(Set& set, size_t const count)
+{
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(set.insert(person(long_name(i))).inserted);
+	}
+}
+
+} // namespace
+
+TEST_CASE(
+	"swiss_set lookup keys are not converted to the element type for key selection",
+	"[hash_table][swiss_table]")
+{
+	swiss_set<person, person_by_name> set;
+	insert_people(set, 100);
+
+	// The selector takes a person, which a std::string converts to implicitly. Selecting through
+	// that conversion would select from a temporary person (and use a dangling reference).
+	size_t const constructions = person::constructions;
+	for (size_t i = 0; i < 100; ++i)
+	{
+		REQUIRE(set.contains(long_name(i)));
+	}
+	REQUIRE(!set.contains(long_name(100)));
+	REQUIRE(person::constructions == constructions);
+}
+
+TEST_CASE(
+	"swiss_set lookup keys of other types are not passed to an unconstrained key selector",
+	"[hash_table][swiss_table]")
+{
+	swiss_set<person, person_by_name_generic> set;
+	insert_people(set, 100);
+
+	for (size_t i = 0; i < 100; ++i)
+	{
+		REQUIRE(set.contains(long_name(i)));
+	}
+	REQUIRE(!set.contains(long_name(100)));
+}
+
+TEST_CASE(
+	"swiss_set key selectors can opt in with key tags",
+	"[hash_table][swiss_table]")
+{
+	// The homogeneous overload is also used for the stored keys, e.g. when rehashing.
+	swiss_set<person, person_by_name_tagged> set;
+	insert_people(set, 100);
+
+	for (size_t i = 0; i < 100; ++i)
+	{
+		std::string const name = long_name(i);
+		REQUIRE(set.contains(person(name)));
+		REQUIRE(set.contains(name));
+		REQUIRE(set.contains(person_ref{ &name }));
+	}
+
+	std::string const absent = long_name(100);
+	REQUIRE(!set.contains(person_ref{ &absent }));
 }

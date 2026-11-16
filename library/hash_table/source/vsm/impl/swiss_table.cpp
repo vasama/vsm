@@ -132,7 +132,7 @@ void* detail::_swiss_table_insert_1(
 	return slot;
 }
 
-void detail::_swiss_table_erase_1(
+void detail::_swiss_table_erase(
 	_swiss_table& table,
 	size_t const sizeof_t,
 	size_t const slot_index)

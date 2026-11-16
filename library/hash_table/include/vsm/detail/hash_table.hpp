@@ -6,6 +6,7 @@
 #include <vsm/utility.hpp>
 
 #include <cstddef>
+#include <utility>
 
 namespace vsm {
 
@@ -23,14 +24,26 @@ struct hash_table_policies
 
 namespace detail {
 
-template<typename Key, typename KeySelector, typename K>
-inline vsm_always_inline decltype(auto) get_lookup_key(
-	KeySelector const& key_selector,
-	K const& key)
+template<typename K, typename KeySelector, typename Key>
+inline vsm_always_inline decltype(auto)
+select_table_key(KeySelector const& key_selector, Key const& key)
 {
-	if constexpr (std::is_same_v<K, Key> || requires { key_selector(key); })
+	using tag_type = select_t<std::is_same_v<Key, K>, homogeneous_key_t, heterogeneous_key_t>;
+
+	if constexpr (requires { key_selector(tag_type(), key_ref<Key>(key)); })
 	{
-		return key_selector(key);
+		return key_selector(tag_type(), key_ref<Key>(key));
+	}
+	else if constexpr (std::is_same_v<Key, K>)
+	{
+		if constexpr (requires { key_selector(key); })
+		{
+			return key_selector(key);
+		}
+		else
+		{
+			return key;
+		}
 	}
 	else
 	{
@@ -38,22 +51,42 @@ inline vsm_always_inline decltype(auto) get_lookup_key(
 	}
 }
 
-template<typename Key, typename Table>
-concept _hash_table_key =
-	requires (
-		Key const& key,
-		typename Table::policies_type const& p,
-		typename Table::key_type const& table_key)
+template<typename P, typename K>
+using select_table_key_t = decltype(detail::select_table_key<K>(
+	std::declval<typename P::key_selector_type const&>(),
+	std::declval<K const&>()));
+
+template<typename Key, typename K, typename P>
+concept hash_table_key_4 =
+	std::same_as<key_concept_t<Key>, key_concept_t<K>> &&
+	requires (P const& policies)
 	{
-		p.hasher(normalize_key(key));
-		p.comparator(normalize_key(key), normalize_key(p.key_selector(table_key)));
+		// The lookup key must be hashable. The table key is checked elsewhere.
+		policies.hasher(std::declval<Key const&>());
+
+		// The lookup key must be comparable against the table key, both ways.
+		policies.comparator(std::declval<Key const&>(), std::declval<K const&>());
+		policies.comparator(std::declval<K const&>(), std::declval<Key const&>());
 	};
 
-template<typename Key, typename Table>
-concept hash_table_key = requires (Key const& key, typename Table::policies_type const& p)
+template<typename Key, typename K, typename P>
+concept hash_table_key_3 = hash_table_key_4<normalize_key_t<Key>, normalize_key_t<K>, P>;
+
+template<typename Key, typename K, typename P>
+concept hash_table_key_2 = hash_table_key_3<Key, select_table_key_t<P, K>, P>;
+
+template<typename Key, typename K, typename P>
+concept hash_table_key_1 = requires (Key const& key, P const& p)
 {
-	{ get_lookup_key<typename Table::key_type>(p.key_selector, key) } -> _hash_table_key<Table>;
+	{ select_table_key<K>(p.key_selector, key) } -> hash_table_key_2<K, P>;
 };
+
+template<typename Key, typename Table>
+concept hash_table_key = hash_table_key_1<
+	Key,
+	typename Table::key_type,
+	typename Table::policies_type>;
+
 
 template<typename Base, typename P>
 struct hash_table_policies_layout : Base
@@ -95,6 +128,15 @@ struct hash_table_storage_layout<Base, T, 0, ExtraSize> : Base
 {
 	using Base::Base;
 };
+
+
+template<typename T, typename Table>
+concept hash_table_iterator = any_of<
+	T,
+	typename Table::iterator,
+	typename Table::single_iterator,
+	typename Table::const_iterator,
+	typename Table::const_single_iterator>;
 
 } // namespace detail
 } // namespace vsm
