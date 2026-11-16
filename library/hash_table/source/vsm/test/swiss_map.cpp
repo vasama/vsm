@@ -4,10 +4,12 @@
 
 #include <array>
 #include <cstdint>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace vsm;
@@ -90,6 +92,70 @@ TEMPLATE_LIST_TEST_CASE(
 
 	REQUIRE(map.erase(size_t(1)) == 1);
 	REQUIRE(map.empty());
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map elements can be erased by iterator",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<std::string, size_t>;
+
+	// Long enough not to fit in the small string buffer.
+	auto const key = [](size_t const i)
+	{
+		return std::string(40, 'x') + std::to_string(i);
+	};
+
+	size_t const count = 100;
+
+	map_type map;
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(map.insert(key(i), i).inserted);
+	}
+
+	// Erase the even keys, alternating between mutable and const iterators.
+	for (size_t i = 0; i < count; i += 2)
+	{
+		if (i % 4 == 0)
+		{
+			map.erase(map.find(key(i)));
+		}
+		else
+		{
+			map.erase(std::as_const(map).find(key(i)));
+		}
+	}
+	REQUIRE(map.size() == count / 2);
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		auto const* const element = map.find_ptr(key(i));
+		if (i % 2 == 0)
+		{
+			REQUIRE(element == nullptr);
+		}
+		else
+		{
+			REQUIRE(element != nullptr);
+			REQUIRE(element->value == i);
+		}
+	}
+	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == count / 2);
+
+	// The erased slots can be reused.
+	for (size_t i = 0; i < count; i += 2)
+	{
+		REQUIRE(map.insert(key(i), i).inserted);
+	}
+	REQUIRE(map.size() == count);
+
+	while (!map.empty())
+	{
+		map.erase(map.begin());
+	}
+	REQUIRE(std::ranges::distance(map) == 0);
 }
 
 TEMPLATE_LIST_TEST_CASE(

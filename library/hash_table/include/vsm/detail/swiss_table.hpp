@@ -906,6 +906,20 @@ insert_result<void*> _swiss_table_insert(
 	return { _swiss_table_insert_1(table, SizeofT, hash, resize), true };
 }
 
+inline size_t _swiss_table_slot_index(
+	_swiss_table const& table,
+	void const* const slot,
+	size_t const sizeof_t)
+{
+	auto const offset = static_cast<unsigned char const*>(slot) - table._get_ptr();
+	vsm_assert(offset >= 0 && static_cast<size_t>(offset) % sizeof_t == 0);
+
+	size_t const slot_index = static_cast<size_t>(offset) / sizeof_t;
+	vsm_assert(slot_index < table.m_capacity);
+
+	return slot_index;
+}
+
 void _swiss_table_erase(_swiss_table& table, size_t sizeof_t, size_t slot_index);
 
 template<typename T>
@@ -1405,8 +1419,11 @@ public:
 
 	void erase(const_single_iterator const iterator)
 	{
-		std::destroy_at(std::to_address(iterator));
-		_swiss_table_erase<T>(*this, std::to_address(iterator));
+		T const* const element = std::to_address(iterator);
+		size_t const slot_index = _swiss_table_slot_index(*this, element, sizeof(T));
+
+		std::destroy_at(element);
+		_swiss_table_erase(*this, sizeof(T), slot_index);
 	}
 
 
