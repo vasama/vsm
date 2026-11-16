@@ -65,7 +65,7 @@ std::string long_string(size_t const i)
 	return std::string(40, 'x') + std::to_string(i);
 }
 
-/// @brief The move constructor throws once a given number of moves have succeeded.
+// The move constructor throws once a given number of moves have succeeded.
 struct throwing_move : test::counted
 {
 	size_t& moves_until_throw;
