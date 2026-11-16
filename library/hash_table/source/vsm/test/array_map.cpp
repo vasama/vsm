@@ -87,6 +87,50 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
+	"array_map elements which are not trivially relocatable survive growth and moves",
+	"[hash_table][array_table][array_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<std::string, size_t>;
+
+	// Long enough not to fit in the small string buffer.
+	auto const key = [](size_t const i)
+	{
+		return std::string(40, 'x') + std::to_string(i);
+	};
+
+	size_t const count = 100;
+
+	map_type map;
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(map.insert(key(i), i).inserted);
+	}
+
+	auto const check = [&](map_type const& map)
+	{
+		REQUIRE(map.size() == count);
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			auto const* const element = map.find_ptr(key(i));
+			REQUIRE(element != nullptr);
+			REQUIRE(element->value == i);
+		}
+
+		for (auto const [i, p] : std::views::enumerate(map))
+		{
+			REQUIRE(p.key == key(static_cast<size_t>(i)));
+			REQUIRE(p.value == static_cast<size_t>(i));
+		}
+	};
+	check(map);
+
+	map_type const moved = vsm_move(map);
+	check(moved);
+}
+
+TEMPLATE_LIST_TEST_CASE(
 	"array_map at throws for an absent key",
 	"[hash_table][array_table][array_map]",
 	map_types)
