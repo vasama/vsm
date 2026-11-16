@@ -19,6 +19,7 @@ vsm_add_library(
 		Catch2::Catch2WithMain
 
 	TEST_SOURCES
+		source/vsm/test/hash_append.cpp
 		source/vsm/test/policy.cpp
 		source/vsm/test/xxhash.cpp
 )

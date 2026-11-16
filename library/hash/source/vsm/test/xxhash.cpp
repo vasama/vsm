@@ -27,6 +27,10 @@ static size_t hash_manually(pair const& p)
 	vsm_detail_xxhash(update)(&state, &p.i, sizeof(p.i));
 	vsm_detail_xxhash(update)(&state, p.s.data(), p.s.size());
 
+	// Sequences append their size after the elements.
+	size_t const size = p.s.size();
+	vsm_detail_xxhash(update)(&state, &size, sizeof(size));
+
 	return vsm_detail_xxhash(digest)(&state);
 }
 
