@@ -151,15 +151,15 @@ void detail::_swiss_table_erase(
 	auto const left_group_mask = _swiss_table_group(ctrl + left_index).match_empty();
 	auto const slot_group_mask = _swiss_table_group(ctrl + slot_index).match_empty();
 
-	size_t const left_group_r_zero = left_group_mask.countr_zero();
-	size_t const slot_group_l_zero = slot_group_mask.countl_zero();
+	size_t const left_group_l_zero = left_group_mask.countl_zero();
+	size_t const slot_group_r_zero = slot_group_mask.countr_zero();
 
 	// The slot may be reused (marked as empty instead of tomb), if doing so does not create a full
 	// empty group that might cause subsequent probing to terminate early.
 	bool const may_reuse_slot =
 		left_group_mask &&
 		slot_group_mask &&
-		(left_group_r_zero + slot_group_l_zero) < _swiss_table_group_size;
+		(left_group_l_zero + slot_group_r_zero) < _swiss_table_group_size;
 
 	_swiss_table_ctrl_set_2(
 		ctrl,

@@ -36,6 +36,47 @@ TEST_CASE("swiss_table lookups probe past full groups", "[hash_table][swiss_tabl
 	}
 }
 
+TEST_CASE("swiss_table erase inside a full window leaves a tomb", "[hash_table][swiss_table]")
+{
+	// With the identity hasher, keys below 128 all probe from offset 0. The first group fills slots
+	// [0, G), and key G probes on to the next group and lands in slot G. Erasing an element from
+	// the middle of the first group must leave a tomb, not an empty slot. The window through it was
+	// full when key G was inserted, so an empty slot there would end the probing for key G in the
+	// first group.
+
+	using set_type = swiss_set<
+		size_t,
+		default_key_selector,
+		default_allocator,
+		/* Hasher: */ std::identity>;
+
+	size_t const max_count = 64;
+
+	for (size_t count = 1; count <= max_count; ++count)
+	{
+		for (size_t erased = 0; erased < count; ++erased)
+		{
+			CAPTURE(count, erased);
+
+			set_type set;
+			set.reserve(1000);
+
+			for (size_t k = 0; k < count; ++k)
+			{
+				REQUIRE(set.insert(k).inserted);
+			}
+
+			REQUIRE(set.erase(erased));
+
+			for (size_t k = 0; k < count; ++k)
+			{
+				CAPTURE(k);
+				REQUIRE(set.contains(k) == (k != erased));
+			}
+		}
+	}
+}
+
 TEST_CASE("swiss_table full tombs", "[hash_table][swiss_table]")
 {
 	swiss_set<
