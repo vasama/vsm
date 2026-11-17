@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <functional>
 #include <ranges>
+#include <stdexcept>
+#include <string>
+#include <tuple>
 
 using namespace vsm;
 
@@ -146,3 +149,84 @@ TEST_CASE(
 }
 
 } // namespace
+
+namespace {
+
+struct throwing_element
+{
+	size_t key;
+
+	// Long enough not to fit in the small string buffer, so that ASan detects destroying it twice.
+	std::string string;
+
+	bool throw_on_copy;
+
+	explicit throwing_element(size_t const key, bool const throw_on_copy)
+		: key(key)
+		, string(40, 'x')
+		, throw_on_copy(throw_on_copy)
+	{
+	}
+
+	throwing_element(throwing_element const& other)
+		: key(other.key)
+		, string(other.string)
+		, throw_on_copy(other.throw_on_copy)
+	{
+		if (throw_on_copy)
+		{
+			throw std::runtime_error("throwing_element");
+		}
+	}
+
+	throwing_element(throwing_element&&) noexcept = default;
+	throwing_element& operator=(throwing_element&&) noexcept = default;
+};
+
+struct throwing_element_by_key
+{
+	size_t const& operator()(throwing_element const& element) const
+	{
+		return element.key;
+	}
+};
+
+using throwing_set_types = std::tuple<
+	small_array_set<throwing_element, 0, throwing_element_by_key>,
+	small_array_set<throwing_element, 15, throwing_element_by_key>
+>;
+
+} // namespace
+
+TEMPLATE_LIST_TEST_CASE(
+	"array_set is unchanged when constructing an element throws",
+	"[hash_table][array_table][array_set]",
+	throwing_set_types)
+{
+	using set_type = TestType;
+
+	size_t const count = 100;
+
+	// Inserting an lvalue copies it into the new slot. Throw before every successful insert, so
+	// that some throws happen right after growing.
+	set_type set;
+	for (size_t i = 0; i < count; ++i)
+	{
+		throwing_element const throwing(count + i, /* throw_on_copy: */ true);
+		CHECK_THROWS_AS(set.insert(throwing), std::runtime_error);
+		REQUIRE(set.size() == i);
+		REQUIRE(!set.contains(count + i));
+
+		throwing_element const element(i, /* throw_on_copy: */ false);
+		REQUIRE(set.insert(element).inserted);
+	}
+
+	REQUIRE(set.size() == count);
+	REQUIRE(static_cast<size_t>(std::ranges::distance(set)) == count);
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(set.contains(i));
+		REQUIRE(!set.contains(count + i));
+	}
+}

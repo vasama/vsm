@@ -346,7 +346,10 @@ void _array_table_update_annotation(
 template<size_t SizeofT, typename I>
 void _array_table_create_annotation(_array_table<I> const& table)
 {
-	_array_table_update_annotation<SizeofT>(table, 0, 0);
+	_array_table_update_annotation<SizeofT>(
+		table,
+		_array_table_max_size(table.m_hash_mask),
+		table.m_size);
 }
 
 template<size_t SizeofT, typename I>
@@ -620,10 +623,18 @@ void _array_table_resize_1(_array_table_with_allocator<I, P, A>& table, size_t n
 			reinterpret_cast<T*>(new_data));
 	}
 
+#if vsm_has_address_sanitizer
+	_array_table_remove_annotation<sizeof(T)>(table);
+#endif
+
 	_array_table_deallocate(table, sizeof(T));
 
 	table._set_storage_ptr(new_buckets);
 	table._set(new_hash_mask, /* is_local: */ false);
+
+#if vsm_has_address_sanitizer
+	_array_table_create_annotation<sizeof(T)>(table);
+#endif
 }
 
 template<typename T, typename K, typename I, typename P, typename A>
@@ -812,6 +823,10 @@ void _array_table_erase(_array_table<I>& table, size_t const bucket_index)
 		_array_table_shift_indices(buckets, hash_mask, data_index + 1, -1);
 	}
 
+#if vsm_has_address_sanitizer
+	_array_table_update_annotation<sizeof(T)>(table, table_size, table_size - 1);
+#endif
+
 	bucket.store_index(std::numeric_limits<I>::max());
 	_array_table_shift_buckets(buckets, hash_mask, bucket_index);
 }
@@ -877,22 +892,18 @@ void _array_table_clear(_array_table<I>& table) noexcept
 }
 
 template<size_t SizeofT, typename I>
-void _array_table_initialize(_array_table<I>& table, size_t const hash_mask) noexcept
+void _array_table_initialize(_array_table<I>& table, size_t const local_hash_mask) noexcept
 {
 	table.m_size = 0;
-	table._set(hash_mask, /* is_local: */ hash_mask != 0);
+	table._set(local_hash_mask, /* is_local: */ local_hash_mask != 0);
 
-	if (hash_mask != 0)
+	if (local_hash_mask != 0)
 	{
 #if vsm_has_address_sanitizer
-		__asan_poison_memory_region(
-			table._get_storage(),
-			(hash_mask + 1) * sizeof(_array_table_bucket<I>));
-
 		_array_table_create_annotation<SizeofT>(table);
 #endif
 
-		_array_table_clear_buckets(table._get_storage(), hash_mask);
+		_array_table_clear_buckets(table._get_storage(), local_hash_mask);
 	}
 	else
 	{
@@ -905,13 +916,6 @@ void _array_table_destroy(_array_table_with_allocator<I, P, A>& table) noexcept
 {
 #if vsm_has_address_sanitizer
 	_array_table_remove_annotation<sizeof(T)>(table);
-
-	if (table.m_is_local)
-	{
-		__asan_unpoison_memory_region(
-			table._get_storage(),
-			(table.m_hash_mask + 1) * sizeof(_array_table_bucket<I>));
-	}
 #endif
 
 	if (table.m_size != 0)
@@ -937,12 +941,6 @@ void _array_table_move(
 		unsigned char* const src_data = _array_table_data<I>(src_buckets, hash_mask);
 		unsigned char* const dst_data = _array_table_data<I>(dst_buckets, hash_mask);
 
-#if vsm_has_address_sanitizer
-		__asan_poison_memory_region(
-			dst_buckets,
-			(hash_mask + 1) * sizeof(_array_table_bucket<I>));
-#endif
-
 		if (size_t const size = src.m_size)
 		{
 			vsm_memcpy_no_sanitize_address(
@@ -959,12 +957,6 @@ void _array_table_move(
 		{
 			_array_table_clear_buckets(dst_buckets, hash_mask);
 		}
-
-#if vsm_has_address_sanitizer
-		__asan_unpoison_memory_region(
-			src_buckets,
-			(hash_mask + 1) * sizeof(_array_table_bucket<I>));
-#endif
 	}
 	else
 	{
@@ -974,8 +966,12 @@ void _array_table_move(
 	static_cast<_array_table<I>&>(dst) = static_cast<_array_table<I>&>(src);
 
 #if vsm_has_address_sanitizer
-	_array_table_create_annotation<sizeof(T)>(dst);
-	_array_table_remove_annotation<sizeof(T)>(src);
+	// Heap storage keeps its annotation as it changes owners.
+	if (src.m_is_local)
+	{
+		_array_table_create_annotation<sizeof(T)>(dst);
+		_array_table_remove_annotation<sizeof(T)>(src);
+	}
 #endif
 }
 
@@ -1241,24 +1237,40 @@ class _array_table_impl<BaseFacade<_array_table_base_impl<T, K, I, P, A>>, Capac
 public:
 	_array_table_impl()
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_buckets();
+#endif
+
 		_initialize();
 	}
 
 	explicit _array_table_impl(any_cvref_of<P> auto&& policies)
 		: base(vsm_forward(policies), _array_table_placeholder_t())
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_buckets();
+#endif
+
 		_initialize();
 	}
 
 	explicit _array_table_impl(any_cvref_of<A> auto&& allocator)
 		: base(_array_table_placeholder_t(), vsm_forward(allocator))
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_buckets();
+#endif
+
 		_initialize();
 	}
 
 	explicit _array_table_impl(any_cvref_of<P> auto&& policies, any_cvref_of<A> auto&& allocator)
 		: base(vsm_forward(policies), vsm_forward(allocator))
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_buckets();
+#endif
+
 		_initialize();
 	}
 
@@ -1269,6 +1281,10 @@ public:
 		static_assert(is_nothrow_relocatable_v<T>);
 		static_assert(std::is_nothrow_copy_constructible_v<P>);
 		static_assert(std::is_nothrow_copy_constructible_v<A>);
+
+#if vsm_has_address_sanitizer
+		_poison_local_buckets();
+#endif
 
 		_array_table_move<T>(*this, other);
 		other._initialize();
@@ -1293,6 +1309,10 @@ public:
 	~_array_table_impl()
 	{
 		_array_table_destroy<T>(*this);
+
+#if vsm_has_address_sanitizer
+		_unpoison_local_buckets();
+#endif
 	}
 
 
@@ -1308,15 +1328,37 @@ public:
 	}
 
 private:
+	static constexpr size_t small_capacity = Capacity == 0
+		? 0
+		: _array_table_min_capacity_for(Capacity);
+
+#if vsm_has_address_sanitizer
+	void vsm_always_inline _poison_local_buckets() noexcept
+	{
+		if constexpr (small_capacity != 0)
+		{
+			__asan_poison_memory_region(
+				this->_get_storage(),
+				(small_capacity + 1) * sizeof(_array_table_bucket<I>));
+		}
+	}
+
+	void vsm_always_inline _unpoison_local_buckets() noexcept
+	{
+		if constexpr (small_capacity != 0)
+		{
+			__asan_unpoison_memory_region(
+				this->_get_storage(),
+				(small_capacity + 1) * sizeof(_array_table_bucket<I>));
+		}
+	}
+#endif
+
 	void vsm_always_inline _initialize() noexcept
 	{
 		// This is required because the elements are stored after the buckets within the same
 		// allocation. This could be relaxed if there is a good way to insert the necessary padding.
 		static_assert(alignof(T) <= sizeof(_array_table_bucket<I>));
-
-		static constexpr size_t small_capacity = Capacity == 0
-			? 0
-			: _array_table_min_capacity_for(Capacity);
 
 		_array_table_initialize<sizeof(T)>(*this, small_capacity);
 	}

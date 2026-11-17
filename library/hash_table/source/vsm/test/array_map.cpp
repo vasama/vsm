@@ -13,6 +13,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace vsm;
@@ -176,6 +177,59 @@ TEMPLATE_LIST_TEST_CASE(
 		REQUIRE(map.contains(i));
 		REQUIRE(!map.contains(count + i));
 	}
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"array_map memory can be reused after the table is destroyed",
+	"[hash_table][array_table][array_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	struct bytes
+	{
+		unsigned char data[sizeof(map_type)];
+	};
+
+	// The largest count exceeds the local capacity, so that the table grows out of its local
+	// storage.
+	size_t const count = GENERATE(as<size_t>(), 0, 1, 100);
+
+	enum class source { inserted, move_constructed, move_assigned };
+	source const how = GENERATE(source::inserted, source::move_constructed, source::move_assigned);
+	CAPTURE(count, how);
+
+	map_type other;
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(other.insert(i, i).inserted);
+	}
+
+	std::variant<map_type, bytes> variant;
+	switch (how)
+	{
+	case source::inserted:
+		std::get<0>(variant) = map_type();
+		for (size_t i = 0; i < count; ++i)
+		{
+			REQUIRE(std::get<0>(variant).insert(i, i).inserted);
+		}
+		break;
+
+	case source::move_constructed:
+		variant.template emplace<0>(vsm_move(other));
+		break;
+
+	case source::move_assigned:
+		std::get<0>(variant) = vsm_move(other);
+		break;
+	}
+	REQUIRE(std::get<0>(variant).size() == count);
+
+	// Destroys the table and reuses its memory.
+	bytes& b = variant.template emplace<1>();
+	std::ranges::fill(b.data, static_cast<unsigned char>(0xAB));
+	REQUIRE(std::ranges::all_of(b.data, [](unsigned char const c) { return c == 0xAB; }));
 }
 
 TEMPLATE_LIST_TEST_CASE(
