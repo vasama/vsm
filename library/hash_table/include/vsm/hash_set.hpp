@@ -112,7 +112,7 @@ public:
 	}
 
 	template<detail::hash_table_key<HashTableBase> K>
-		requires std::constructible_from<typename HashTableBase::value_type, K>
+		requires std::convertible_to<K, key_type>
 	typename HashTableBase::insert_result insert(K&& key)
 	{
 		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
@@ -145,9 +145,7 @@ public:
 	}
 
 	template<detail::hash_table_key<HashTableBase> K>
-		requires
-			std::constructible_from<typename HashTableBase::value_type, K> &&
-			std::assignable_from<typename HashTableBase::value_type&, K>
+		requires std::convertible_to<K, key_type> && std::assignable_from<key_type&, K>
 	typename HashTableBase::insert_result insert_or_assign(K&& key)
 	{
 		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
@@ -183,6 +181,7 @@ public:
 	}
 
 	template<typename... Args>
+		requires std::constructible_from<typename HashTableBase::value_type, Args...>
 	typename HashTableBase::insert_result emplace_or_assign(Args&&... args)
 	{
 		typename HashTableBase::value_type new_element(vsm_forward(args)...);

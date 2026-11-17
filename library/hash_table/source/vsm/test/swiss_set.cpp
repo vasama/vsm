@@ -182,19 +182,27 @@ void insert_people(Set& set, size_t const count)
 	}
 }
 
-// Heterogeneous inserts are only viable if the element can be constructed from the lookup key.
-
 template<typename Set, typename... Args>
 concept can_insert = requires (Set& set, Args&&... args) { set.insert(vsm_forward(args)...); };
 
 template<typename Set, typename... Args>
 concept can_insert_or_assign = requires (Set& set, Args&&... args) { set.insert_or_assign(vsm_forward(args)...); };
 
-// The element is direct-initialized from the key, so explicit constructors are used.
+template<typename Set, typename... Args>
+concept can_emplace = requires (Set& set, Args&&... args) { set.emplace(vsm_forward(args)...); };
+
+template<typename Set, typename... Args>
+concept can_emplace_or_assign = requires (Set& set, Args&&... args) { set.emplace_or_assign(vsm_forward(args)...); };
+
+// std::string is only explicitly constructible from std::string_view, so a std::string_view key
+// can find elements of a set of std::string, but cannot insert them.
 using string_set = swiss_set<std::string>;
 
-static_assert(can_insert<string_set, std::string_view>);
-static_assert(can_insert_or_assign<string_set, std::string_view>);
+static_assert(can_insert<string_set, std::string>);
+static_assert(can_insert_or_assign<string_set, std::string>);
+
+static_assert(!can_insert<string_set, std::string_view>);
+static_assert(!can_insert_or_assign<string_set, std::string_view>);
 
 // A std::array key can find elements of a set of std::vector, but cannot construct them.
 using vector_set = swiss_set<std::vector<int>>;
@@ -204,6 +212,14 @@ static_assert(can_insert_or_assign<vector_set, std::vector<int>>);
 
 static_assert(!can_insert<vector_set, std::array<int, 3>>);
 static_assert(!can_insert_or_assign<vector_set, std::array<int, 3>>);
+
+// Emplacement constructs the value explicitly, so a conversion from std::string_view to std::string
+// is valid.
+static_assert(can_emplace<string_set, std::string_view>);
+static_assert(can_emplace_or_assign<string_set, std::string_view>);
+
+static_assert(!can_emplace<vector_set, std::array<int, 3>>);
+static_assert(!can_emplace_or_assign<vector_set, std::array<int, 3>>);
 
 } // namespace
 

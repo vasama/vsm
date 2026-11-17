@@ -309,6 +309,25 @@ TEST_CASE(
 }
 
 TEST_CASE(
+	"swiss_map try_emplace constructs the value explicitly",
+	"[hash_table][swiss_table][swiss_map]")
+{
+	swiss_map<std::string, std::string> map;
+
+	// Long enough not to fit in the small string buffer.
+	std::string const key(40, 'k');
+	std::string const value_1(40, '1');
+	std::string const value_2(40, '2');
+
+	REQUIRE(map.try_emplace(key, std::string_view(value_1)).inserted);
+	REQUIRE(!map.try_emplace(key, std::string_view(value_2)).inserted);
+
+	REQUIRE(map.size() == 1);
+	REQUIRE(map.begin()->key == key);
+	REQUIRE(map.begin()->value == value_1);
+}
+
+TEST_CASE(
 	"swiss_map elements can be erased with a lookup key of a different type",
 	"[hash_table][swiss_table][swiss_map]")
 {
@@ -406,10 +425,6 @@ TEST_CASE(
 	REQUIRE(map.empty());
 }
 
-// Heterogeneous inserts are only viable if the element can be constructed from the lookup key.
-// std::string is not implicitly constructible from std::string_view, so a std::string_view key
-// can find elements of a map with std::string keys, but cannot insert them.
-
 template<typename Map, typename... Args>
 concept can_insert = requires (Map& map, Args&&... args) { map.insert(vsm_forward(args)...); };
 
@@ -425,18 +440,26 @@ static_assert(can_insert<string_map, std::string, size_t>);
 static_assert(can_try_emplace<string_map, std::string, size_t>);
 static_assert(can_insert_or_assign<string_map, std::string, size_t>);
 
+// std::string is only explicitly constructible from std::string_view, so a std::string_view key
+// can find elements of a map keyed by std::string, but cannot insert them.
 static_assert(!can_insert<string_map, std::string_view, size_t>);
 static_assert(!can_try_emplace<string_map, std::string_view, size_t>);
 static_assert(!can_insert_or_assign<string_map, std::string_view, size_t>);
 
-// A std::array key can find elements of a map with std::vector keys, but cannot construct them.
 using vector_map = swiss_map<std::vector<int>, size_t>;
 
 static_assert(!can_insert<vector_map, std::array<int, 3>, size_t>);
 static_assert(!can_try_emplace<vector_map, std::array<int, 3>, size_t>);
 static_assert(!can_insert_or_assign<vector_map, std::array<int, 3>, size_t>);
 
-// Heterogeneous keys from which the key can be constructed remain viable.
+using string_value_map = swiss_map<size_t, std::string>;
+
+// Emplacement constructs the value explicitly, so a conversion from std::string_view to std::string
+// is valid.
+static_assert(can_try_emplace<string_value_map, int, std::string_view>);
+static_assert(!can_insert<string_value_map, int, std::string_view>);
+static_assert(!can_insert_or_assign<string_value_map, int, std::string_view>);
+
 using uint8_map = swiss_map<uint8_t, size_t>;
 
 static_assert(can_insert<uint8_map, int, size_t>);

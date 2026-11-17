@@ -367,6 +367,25 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEST_CASE(
+	"array_map try_emplace constructs the value explicitly",
+	"[hash_table][array_table][array_map]")
+{
+	array_map<std::string, std::string> map;
+
+	// Long enough not to fit in the small string buffer.
+	std::string const key(40, 'k');
+	std::string const value_1(40, '1');
+	std::string const value_2(40, '2');
+
+	REQUIRE(map.try_emplace(key, std::string_view(value_1)).inserted);
+	REQUIRE(!map.try_emplace(key, std::string_view(value_2)).inserted);
+
+	REQUIRE(map.size() == 1);
+	REQUIRE(map.begin()->key == key);
+	REQUIRE(map.begin()->value == value_1);
+}
+
+TEST_CASE(
 	"array_map elements can be erased with a lookup key of a different type",
 	"[hash_table][array_table][array_map]")
 {
