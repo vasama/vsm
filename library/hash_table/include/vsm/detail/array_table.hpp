@@ -3,6 +3,7 @@
 #include <vsm/allocator.hpp>
 #include <vsm/concepts.hpp>
 #include <vsm/detail/hash_table.hpp>
+#include <vsm/exceptions.hpp>
 #include <vsm/insert_result.hpp>
 #include <vsm/key_value_pair.hpp>
 #include <vsm/platform.h>
@@ -604,7 +605,7 @@ void _array_table_resize_1(_array_table_with_allocator<I, P, A>& table, size_t n
 
 		if (old_bucket.load_index() != std::numeric_limits<I>::max())
 		{
-			_array_table_insert_1(new_buckets, new_hash_mask, old_bucket.load());
+			_array_table_rehash_bucket(new_buckets, new_hash_mask, old_bucket.load());
 		}
 	}
 
@@ -645,10 +646,10 @@ void _array_table_reserve(_array_table_with_allocator<I, P, A>& table, size_t co
 }
 
 template<typename I>
-void _array_table_insert_2(
+void _array_table_insert_displaced_bucket(
 	_array_table_bucket<I>* const buckets,
 	size_t const hash_mask,
-	_array_table_bucket<I> new_bucket,
+	_array_table_bucket<I> displaced_bucket,
 	size_t bucket_index,
 	size_t bucket_distance)
 {
@@ -658,7 +659,7 @@ void _array_table_insert_2(
 
 		if (bucket.load_index() == std::numeric_limits<I>::max())
 		{
-			bucket.store(new_bucket);
+			bucket.store(displaced_bucket);
 			return;
 		}
 
@@ -666,9 +667,10 @@ void _array_table_insert_2(
 
 		if (bucket_distance > distance)
 		{
-			auto const t = bucket.load();
-			bucket.store(new_bucket);
-			new_bucket = t;
+			_array_table_bucket<I> const next_bucket = bucket.load();
+
+			bucket.store(displaced_bucket);
+			displaced_bucket = next_bucket;
 
 			bucket_distance = distance;
 		}
@@ -679,19 +681,71 @@ void _array_table_insert_2(
 }
 
 template<typename I>
-void _array_table_insert_1(
+size_t _array_table_insert_bucket(
+	_array_table_bucket<I>* const buckets,
+	size_t const hash_mask,
+	_array_table_bucket<I> const new_bucket,
+	size_t bucket_index,
+	size_t bucket_distance)
+{
+	while (true)
+	{
+		_array_table_bucket<I>& bucket = buckets[bucket_index];
+
+		if (bucket.load_index() == std::numeric_limits<I>::max())
+		{
+			bucket.store(new_bucket);
+			return bucket_index;
+		}
+
+		size_t const distance = _array_table_bucket_distance(bucket, bucket_index, hash_mask);
+
+		if (bucket_distance > distance)
+		{
+			_array_table_bucket<I> const displaced_bucket = bucket.load();
+
+			bucket.store(new_bucket);
+			_array_table_insert_displaced_bucket(
+				buckets,
+				hash_mask,
+				displaced_bucket,
+				(bucket_index + 1) & hash_mask,
+				distance + 1);
+
+			return bucket_index;
+		}
+
+		bucket_index = (bucket_index + 1) & hash_mask;
+		bucket_distance += 1;
+	}
+}
+
+template<typename I>
+void _array_table_rehash_bucket(
 	_array_table_bucket<I>* const buckets,
 	size_t const hash_mask,
 	_array_table_bucket<I> new_bucket)
 {
-	_array_table_insert_2(buckets, hash_mask, new_bucket, new_bucket.hash & hash_mask, 0);
+	_array_table_insert_displaced_bucket(
+		buckets,
+		hash_mask,
+		new_bucket,
+		new_bucket.hash & hash_mask,
+		/* bucket_distance: */ 0);
 }
 
 template<typename I>
 using _array_table_resize_t = void(_array_table<I>& table);
 
+struct _array_table_insert_result
+{
+	void* slot;
+	size_t bucket_index;
+	bool inserted;
+};
+
 template<size_t SizeofT, typename TK, typename UK, typename I, typename P>
-insert_result<void*> _array_table_insert(
+_array_table_insert_result _array_table_insert(
 	_array_table_with_policies<I, P>& table,
 	size_t const hash,
 	input_t<UK> key,
@@ -702,7 +756,7 @@ insert_result<void*> _array_table_insert(
 
 	if (slot != nullptr)
 	{
-		return { slot, false };
+		return { slot, bucket_index, false };
 	}
 
 	size_t hash_mask = table.m_hash_mask;
@@ -721,7 +775,7 @@ insert_result<void*> _array_table_insert(
 	_array_table_bucket<I>* const buckets = table._get_ptr();
 	unsigned char* const data = _array_table_data(buckets, hash_mask);
 
-	_array_table_insert_2(
+	size_t const new_bucket_index = _array_table_insert_bucket(
 		buckets,
 		hash_mask,
 		_array_table_bucket<I>(table.m_size, _array_table_hash<I>(hash)),
@@ -732,7 +786,7 @@ insert_result<void*> _array_table_insert(
 	_array_table_update_annotation<SizeofT>(table, table.m_size, table.m_size + 1);
 #endif
 
-	return { data + table.m_size++ * SizeofT, true };
+	return { data + table.m_size++ * SizeofT, new_bucket_index, true };
 }
 
 template<typename T, typename I>
@@ -760,6 +814,24 @@ void _array_table_erase(_array_table<I>& table, size_t const bucket_index)
 
 	bucket.store_index(std::numeric_limits<I>::max());
 	_array_table_shift_buckets(buckets, hash_mask, bucket_index);
+}
+
+template<size_t SizeofT, typename I>
+void _array_table_undo_insert(_array_table<I>& table, size_t const bucket_index)
+{
+	size_t const hash_mask = table.m_hash_mask;
+	
+	_array_table_bucket<I>* const buckets = table._get_ptr();
+	vsm_assert(buckets[bucket_index].load_index() == table.m_size - 1);
+
+	buckets[bucket_index].store_index(std::numeric_limits<I>::max());
+	_array_table_shift_buckets(buckets, hash_mask, bucket_index);
+
+#if vsm_has_address_sanitizer
+	_array_table_update_annotation<SizeofT>(table, table.m_size, table.m_size - 1);
+#endif
+
+	--table.m_size;
 }
 
 template<typename T, typename I>
@@ -1104,19 +1176,32 @@ public:
 protected:
 	using _array_table_with_allocator<I, P, A>::_array_table_with_allocator;
 
-	template<typename Key>
-	[[nodiscard]] insert_result insert_uninitialized(Key const& key)
+	template<typename Key, typename Construct>
+	insert_result insert_with(Key const& key, Construct&& construct)
 	{
 		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
 		using k_type = remove_ref_t<decltype(k_canonical)>;
 
-		auto const [storage, inserted] = _array_table_insert<sizeof(T), K, k_type>(
+		auto const [storage, bucket_index, inserted] = _array_table_insert<sizeof(T), K, k_type>(
 			*this,
 			static_cast<P const&>(this->m_policies)
 				.hasher(static_cast<k_type const&>(k_canonical)),
 			k_canonical,
 			_array_table_resize_3<T, K, I, P, A>);
+
+		if (inserted)
+		{
+			vsm_except_try
+			{
+				vsm_forward(construct)(storage);
+			}
+			vsm_except_catch(...)
+			{
+				_array_table_undo_insert<sizeof(T)>(*this, bucket_index);
+				vsm_except_rethrow;
+			}
+		}
 
 		return { iterator(static_cast<T*>(storage)), inserted };
 	}

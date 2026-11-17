@@ -205,13 +205,10 @@ public:
 	typename HashTableBase::insert_result insert(key_type&& key)
 		requires std::is_trivially_copyable_v<key_type>
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
-				vsm_move(key));
-		}
+			::new (storage) typename HashTableBase::value_type(vsm_move(key));
+		});
 
 		return r;
 	}
@@ -220,13 +217,10 @@ public:
 		requires std::convertible_to<K, key_type> && std::default_initializable<mapped_type>
 	typename HashTableBase::insert_result insert(K&& key)
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
-				vsm_forward(key));
-		}
+			::new (storage) typename HashTableBase::value_type(vsm_forward(key));
+		});
 
 		return r;
 	}
@@ -235,14 +229,10 @@ public:
 		requires std::is_trivially_copyable_v<key_type>
 	typename HashTableBase::insert_result insert(key_type&& key, V&& value)
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
-				vsm_move(key),
-				vsm_forward(value));
-		}
+			::new (storage) typename HashTableBase::value_type(vsm_move(key), vsm_forward(value));
+		});
 
 		return r;
 	}
@@ -251,14 +241,12 @@ public:
 		requires std::convertible_to<K, key_type>
 	typename HashTableBase::insert_result insert(K&& key, V&& value)
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
+			::new (storage) typename HashTableBase::value_type(
 				vsm_forward(key),
 				vsm_forward(value));
-		}
+		});
 
 		return r;
 	}
@@ -269,14 +257,12 @@ public:
 			std::is_trivially_copyable_v<key_type>
 	typename HashTableBase::insert_result try_emplace(key_type&& key, Args&&... args)
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
+			::new (storage) typename HashTableBase::value_type(
 				vsm_move(key),
 				mapped_type(vsm_forward(args)...));
-		}
+		});
 
 		return r;
 	}
@@ -287,14 +273,12 @@ public:
 			std::constructible_from<mapped_type, Args...>
 	typename HashTableBase::insert_result try_emplace(K&& key, Args&&... args)
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
+			::new (storage) typename HashTableBase::value_type(
 				vsm_forward(key),
 				mapped_type(vsm_forward(args)...));
-		}
+		});
 
 		return r;
 	}
@@ -303,15 +287,12 @@ public:
 		requires std::is_trivially_copyable_v<key_type>
 	typename HashTableBase::insert_result insert_or_assign(key_type&& key, V&& value)
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
-				vsm_move(key),
-				vsm_forward(value));
-		}
-		else
+			::new (storage) typename HashTableBase::value_type(vsm_move(key), vsm_forward(value));
+		});
+
+		if (!r.inserted)
 		{
 			r.iterator->value = vsm_forward(value);
 		}
@@ -323,15 +304,14 @@ public:
 		requires std::convertible_to<K, key_type>
 	typename HashTableBase::insert_result insert_or_assign(K&& key, V&& value)
 	{
-		auto const r = HashTableBase::insert_uninitialized(vsm_as_const(key));
-
-		if (r.inserted)
+		auto const r = HashTableBase::insert_with(vsm_as_const(key), [&](void* const storage)
 		{
-			::new (std::to_address(r.iterator)) typename HashTableBase::value_type(
+			::new (storage) typename HashTableBase::value_type(
 				vsm_forward(key),
 				vsm_forward(value));
-		}
-		else
+		});
+
+		if (!r.inserted)
 		{
 			r.iterator->value = vsm_forward(value);
 		}

@@ -3,6 +3,7 @@
 #include <vsm/allocator.hpp>
 #include <vsm/concepts.hpp>
 #include <vsm/detail/hash_table.hpp>
+#include <vsm/exceptions.hpp>
 #include <vsm/insert_result.hpp>
 #include <vsm/key_value_pair.hpp>
 #include <vsm/platform.h>
@@ -1449,8 +1450,8 @@ public:
 protected:
 	using _swiss_table_with_allocator<P, A>::_swiss_table_with_allocator;
 
-	template<typename Key>
-	[[nodiscard]] insert_result insert_uninitialized(Key const& key)
+	template<typename Key, typename Construct>
+	insert_result insert_with(Key const& key, Construct&& construct)
 	{
 		decltype(auto) k = detail::select_table_key<K>(this->m_policies.key_selector, key);
 		decltype(auto) k_canonical = vsm::normalize_key(k);
@@ -1462,6 +1463,23 @@ protected:
 				.hasher(static_cast<k_type const&>(k_canonical)),
 			k_canonical,
 			_swiss_table_resize_3<T, K, P, A>);
+
+		if (inserted)
+		{
+			vsm_except_try
+			{
+				vsm_forward(construct)(storage);
+			}
+			vsm_except_catch(...)
+			{
+				_swiss_table_erase(
+					*this,
+					sizeof(T),
+					_swiss_table_slot_index(*this, storage, sizeof(T)));
+
+				vsm_except_rethrow;
+			}
+		}
 
 		return { single_iterator(static_cast<T*>(storage)), inserted };
 	}

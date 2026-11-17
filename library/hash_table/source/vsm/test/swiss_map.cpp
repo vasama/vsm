@@ -159,6 +159,51 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
+	"swiss_map is unchanged when constructing an element throws",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	struct throwing_value
+	{
+		// Long enough not to fit in the small string buffer, so that ASan detects destroying it twice.
+		std::string string;
+
+		explicit throwing_value(bool const do_throw)
+			: string(40, 'x')
+		{
+			if (do_throw)
+			{
+				throw std::runtime_error("throwing_value");
+			}
+		}
+	};
+
+	using map_type = typename TestType::template type<size_t, throwing_value>;
+
+	size_t const count = 100;
+
+	// Throw before every successful insert, so that some throws happen right after growing.
+	map_type map;
+	for (size_t i = 0; i < count; ++i)
+	{
+		CHECK_THROWS_AS(map.try_emplace(count + i, true), std::runtime_error);
+		REQUIRE(map.size() == i);
+		REQUIRE(!map.contains(count + i));
+
+		REQUIRE(map.try_emplace(i, false).inserted);
+	}
+
+	REQUIRE(map.size() == count);
+	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == count);
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(map.contains(i));
+		REQUIRE(!map.contains(count + i));
+	}
+}
+
+TEMPLATE_LIST_TEST_CASE(
 	"swiss_map at throws for an absent key",
 	"[hash_table][swiss_table][swiss_map]",
 	map_types)
