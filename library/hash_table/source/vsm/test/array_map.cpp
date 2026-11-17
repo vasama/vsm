@@ -3,13 +3,16 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace vsm;
@@ -287,6 +290,80 @@ TEST_CASE(
 
 	REQUIRE(map.find_ptr(std::array<int, 3>{ 1, 2, 3 }) != nullptr);
 	REQUIRE(map.find_ptr(std::array<int, 2>{ 1, 2 }) == nullptr);
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"array_map elements can be erased by iterator",
+	"[hash_table][array_table][array_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<std::string, size_t>;
+
+	// Long enough not to fit in the small string buffer.
+	auto const key = [](size_t const i)
+	{
+		return std::string(40, 'x') + std::to_string(i);
+	};
+
+	size_t const count = 100;
+
+	map_type map;
+	std::vector<size_t> expected;
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(map.insert(key(i), i).inserted);
+		expected.push_back(i);
+	}
+
+	auto const check = [&]()
+	{
+		REQUIRE(map.size() == expected.size());
+
+		// Array tables preserve insertion order, also across erasure.
+		REQUIRE(std::ranges::equal(
+			map | std::views::transform([](auto const& element) { return element.value; }),
+			expected));
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			CAPTURE(i);
+			bool const present = std::ranges::find(expected, i) != expected.end();
+
+			auto const* const element = map.find_ptr(key(i));
+			REQUIRE((element != nullptr) == present);
+
+			if (present)
+			{
+				REQUIRE(element->key == key(i));
+				REQUIRE(element->value == i);
+			}
+		}
+	};
+
+	// Erase the first, a middle and the last element, with mutable and const iterators.
+	map.erase(map.begin());
+	expected.erase(expected.begin());
+	check();
+
+	map.erase(std::as_const(map).find(key(50)));
+	std::erase(expected, size_t(50));
+	check();
+
+	map.erase(std::prev(map.end()));
+	expected.pop_back();
+	check();
+
+	// The erased keys can be inserted again, at the end.
+	REQUIRE(map.insert(key(50), 50u).inserted);
+	expected.push_back(50);
+	check();
+
+	while (!map.empty())
+	{
+		map.erase(map.begin());
+	}
+	REQUIRE(std::ranges::distance(map) == 0);
 }
 
 TEST_CASE(

@@ -474,6 +474,28 @@ _array_table_find_t _array_table_find_1(
 	}
 }
 
+template<typename I>
+size_t _array_table_find_bucket(
+	_array_table<I> const& table,
+	size_t const hash,
+	size_t const data_index)
+{
+	size_t const hash_mask = table.m_hash_mask;
+	_array_table_bucket<I> const* const buckets = table._get_ptr();
+
+	for (size_t bucket_index = hash & hash_mask;; bucket_index = (bucket_index + 1) & hash_mask)
+	{
+		size_t const bucket_data_index = buckets[bucket_index].load_index();
+
+		if (bucket_data_index == data_index)
+		{
+			return bucket_index;
+		}
+
+		vsm_assert(bucket_data_index != std::numeric_limits<I>::max());
+	}
+}
+
 template<size_t SizeofT, typename TK, typename UK, typename I, typename P>
 void* _array_table_find(
 	_array_table_with_policies<I, P> const& table,
@@ -1034,8 +1056,25 @@ public:
 		return 1;
 	}
 
-	// TODO: Erase by key.
-	void erase(const_single_iterator iterator);
+	void erase(const_single_iterator const iterator)
+	{
+		T const* const element = std::to_address(iterator);
+		T const* const data = begin();
+
+		vsm_assert(element >= data && element < data + this->m_size);
+		size_t const data_index = static_cast<size_t>(element - data);
+
+		size_t const hash = static_cast<P const&>(this->m_policies)
+			.hasher(vsm::normalize_key(
+				detail::select_table_key<K>(
+					static_cast<P const&>(this->m_policies).key_selector,
+					*reinterpret_cast<K const*>(element))));
+
+		size_t const bucket_index = _array_table_find_bucket(*this, hash, data_index);
+
+		std::destroy_at(element);
+		_array_table_erase<T>(*this, bucket_index);
+	}
 
 
 	[[nodiscard]] iterator begin()
