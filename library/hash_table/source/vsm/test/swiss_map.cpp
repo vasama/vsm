@@ -406,4 +406,41 @@ TEST_CASE(
 	REQUIRE(map.empty());
 }
 
+// Heterogeneous inserts are only viable if the element can be constructed from the lookup key.
+// std::string is not implicitly constructible from std::string_view, so a std::string_view key
+// can find elements of a map with std::string keys, but cannot insert them.
+
+template<typename Map, typename... Args>
+concept can_insert = requires (Map& map, Args&&... args) { map.insert(vsm_forward(args)...); };
+
+template<typename Map, typename... Args>
+concept can_try_emplace = requires (Map& map, Args&&... args) { map.try_emplace(vsm_forward(args)...); };
+
+template<typename Map, typename... Args>
+concept can_insert_or_assign = requires (Map& map, Args&&... args) { map.insert_or_assign(vsm_forward(args)...); };
+
+using string_map = swiss_map<std::string, size_t>;
+
+static_assert(can_insert<string_map, std::string, size_t>);
+static_assert(can_try_emplace<string_map, std::string, size_t>);
+static_assert(can_insert_or_assign<string_map, std::string, size_t>);
+
+static_assert(!can_insert<string_map, std::string_view, size_t>);
+static_assert(!can_try_emplace<string_map, std::string_view, size_t>);
+static_assert(!can_insert_or_assign<string_map, std::string_view, size_t>);
+
+// A std::array key can find elements of a map with std::vector keys, but cannot construct them.
+using vector_map = swiss_map<std::vector<int>, size_t>;
+
+static_assert(!can_insert<vector_map, std::array<int, 3>, size_t>);
+static_assert(!can_try_emplace<vector_map, std::array<int, 3>, size_t>);
+static_assert(!can_insert_or_assign<vector_map, std::array<int, 3>, size_t>);
+
+// Heterogeneous keys from which the key can be constructed remain viable.
+using uint8_map = swiss_map<uint8_t, size_t>;
+
+static_assert(can_insert<uint8_map, int, size_t>);
+static_assert(can_try_emplace<uint8_map, int, size_t>);
+static_assert(can_insert_or_assign<uint8_map, int, size_t>);
+
 } // namespace
