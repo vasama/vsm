@@ -195,8 +195,12 @@ TEMPLATE_LIST_TEST_CASE(
 	// storage.
 	size_t const count = GENERATE(as<size_t>(), 0, 1, 100);
 
-	enum class source { inserted, move_constructed, move_assigned };
-	source const how = GENERATE(source::inserted, source::move_constructed, source::move_assigned);
+	enum class source { inserted, move_constructed, move_assigned, move_assigned_over_grown };
+	source const how = GENERATE(
+		source::inserted,
+		source::move_constructed,
+		source::move_assigned,
+		source::move_assigned_over_grown);
 	CAPTURE(count, how);
 
 	map_type other;
@@ -221,6 +225,15 @@ TEMPLATE_LIST_TEST_CASE(
 		break;
 
 	case source::move_assigned:
+		std::get<0>(variant) = vsm_move(other);
+		break;
+
+	case source::move_assigned_over_grown:
+		// The target has grown out of its local storage before the assignment.
+		for (size_t i = 0; i < 100; ++i)
+		{
+			REQUIRE(std::get<0>(variant).insert(1000 + i, i).inserted);
+		}
 		std::get<0>(variant) = vsm_move(other);
 		break;
 	}

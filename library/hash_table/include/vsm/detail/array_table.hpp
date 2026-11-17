@@ -326,21 +326,45 @@ unsigned char* _array_table_data(_array_table_bucket<I>* const buckets, size_t c
 }
 
 #if vsm_has_address_sanitizer
+template<size_t SizeofT>
+void _array_table_update_annotation(
+	unsigned char* const data,
+	size_t const hash_mask,
+	size_t const old_size,
+	size_t const new_size)
+{
+	__sanitizer_annotate_contiguous_container(
+		data,
+		data + _array_table_max_size(hash_mask) * SizeofT,
+		data + old_size * SizeofT,
+		data + new_size * SizeofT);
+}
+
+template<size_t SizeofT, typename I>
+void _array_table_update_annotation(
+	_array_table_bucket<I>* const buckets,
+	size_t const hash_mask,
+	size_t const old_size,
+	size_t const new_size)
+{
+	_array_table_update_annotation<SizeofT>(
+		_array_table_data<I>(buckets, hash_mask),
+		hash_mask,
+		old_size,
+		new_size);
+}
+
 template<size_t SizeofT, typename I>
 void _array_table_update_annotation(
 	_array_table<I> const& table,
 	size_t const old_size,
 	size_t const new_size)
 {
-	auto const buckets = table._get_ptr();
-	auto const data = _array_table_data(buckets, table.m_hash_mask);
-	auto const max_size = _array_table_max_size(table.m_hash_mask);
-
-	__sanitizer_annotate_contiguous_container(
-		data,
-		data + max_size * SizeofT,
-		data + old_size * SizeofT,
-		data + new_size * SizeofT);
+	_array_table_update_annotation<SizeofT>(
+		table._get_ptr(),
+		table.m_hash_mask,
+		old_size,
+		new_size);
 }
 
 template<size_t SizeofT, typename I>
@@ -348,8 +372,8 @@ void _array_table_create_annotation(_array_table<I> const& table)
 {
 	_array_table_update_annotation<SizeofT>(
 		table,
-		_array_table_max_size(table.m_hash_mask),
-		table.m_size);
+		/* old_size: */ _array_table_max_size(table.m_hash_mask),
+		/* new_size: */ table.m_size);
 }
 
 template<size_t SizeofT, typename I>
@@ -357,8 +381,8 @@ void _array_table_remove_annotation(_array_table<I> const& table)
 {
 	_array_table_update_annotation<SizeofT>(
 		table,
-		table.m_size,
-		_array_table_max_size(table.m_hash_mask));
+		/* old_size: */ table.m_size,
+		/* new_size: */ _array_table_max_size(table.m_hash_mask));
 }
 #endif
 
@@ -624,7 +648,14 @@ void _array_table_resize_1(_array_table_with_allocator<I, P, A>& table, size_t n
 	}
 
 #if vsm_has_address_sanitizer
-	_array_table_remove_annotation<sizeof(T)>(table);
+	if (table.m_is_local)
+	{
+		_array_table_update_annotation<sizeof(T)>(table, table.m_size, 0);
+	}
+	else
+	{
+		_array_table_remove_annotation<sizeof(T)>(table);
+	}
 #endif
 
 	_array_table_deallocate(table, sizeof(T));
@@ -966,11 +997,9 @@ void _array_table_move(
 	static_cast<_array_table<I>&>(dst) = static_cast<_array_table<I>&>(src);
 
 #if vsm_has_address_sanitizer
-	// Heap storage keeps its annotation as it changes owners.
-	if (src.m_is_local)
+	if (dst.m_is_local)
 	{
 		_array_table_create_annotation<sizeof(T)>(dst);
-		_array_table_remove_annotation<sizeof(T)>(src);
 	}
 #endif
 }
@@ -1288,6 +1317,10 @@ public:
 
 		_array_table_move<T>(*this, other);
 		other._initialize();
+
+#if vsm_has_address_sanitizer
+		_create_local_annotation();
+#endif
 	}
 
 	_array_table_impl& operator=(_array_table_impl&& other) & noexcept
@@ -1299,8 +1332,16 @@ public:
 
 		if (vsm_likely(this != &other))
 		{
+#if vsm_has_address_sanitizer
+			_remove_local_annotation();
+#endif
+
 			_array_table_move_assign<T>(*this, other);
 			other._initialize();
+
+#if vsm_has_address_sanitizer
+			_create_local_annotation();
+#endif
 		}
 
 		return *this;
@@ -1308,6 +1349,10 @@ public:
 
 	~_array_table_impl()
 	{
+#if vsm_has_address_sanitizer
+		_remove_local_annotation();
+#endif
+	
 		_array_table_destroy<T>(*this);
 
 #if vsm_has_address_sanitizer
@@ -1333,7 +1378,7 @@ private:
 		: _array_table_min_capacity_for(Capacity);
 
 #if vsm_has_address_sanitizer
-	void vsm_always_inline _poison_local_buckets() noexcept
+	void _poison_local_buckets() noexcept
 	{
 		if constexpr (small_capacity != 0)
 		{
@@ -1343,13 +1388,43 @@ private:
 		}
 	}
 
-	void vsm_always_inline _unpoison_local_buckets() noexcept
+	void _unpoison_local_buckets() noexcept
 	{
 		if constexpr (small_capacity != 0)
 		{
 			__asan_unpoison_memory_region(
 				this->_get_storage(),
 				(small_capacity + 1) * sizeof(_array_table_bucket<I>));
+		}
+	}
+
+	void _create_local_annotation() noexcept
+	{
+		if constexpr (small_capacity != 0)
+		{
+			if (!this->m_is_local)
+			{
+				_array_table_update_annotation<sizeof(T)>(
+					this->_get_storage(),
+					small_capacity,
+					/* old_size: */ _array_table_max_size(small_capacity),
+					/* new_size: */ 0);
+			}
+		}
+	}
+
+	void _remove_local_annotation() noexcept
+	{
+		if constexpr (small_capacity != 0)
+		{
+			if (!this->m_is_local)
+			{
+				_array_table_update_annotation<sizeof(T)>(
+					this->_get_storage(),
+					small_capacity,
+					/* old_size: */ 0,
+					/* new_size: */ _array_table_max_size(small_capacity));
+			}
 		}
 	}
 #endif
