@@ -5,7 +5,11 @@
 #include <catch2/catch_all.hpp>
 
 #include <cstdint>
+#include <exception>
+#include <new>
 #include <ranges>
+#include <stdexcept>
+#include <vector>
 
 using namespace vsm;
 
@@ -532,6 +536,443 @@ TEMPLATE_LIST_TEST_CASE("two vectors can be swapped", "[container][vector]", vec
 
 		check_moved(vec_1, size_2, 1000);
 		check_moved(vec_2, size_1, 0);
+	}
+	REQUIRE(instance_count.empty());
+}
+
+namespace {
+
+// When not SIZE_MAX, the number of element constructions (other than moves) that succeed before
+// one throws.
+size_t g_constructions_until_throw = static_cast<size_t>(-1);
+
+// When not SIZE_MAX, the number of allocations that succeed before one fails.
+size_t g_allocations_until_failure = static_cast<size_t>(-1);
+
+struct failure_scope
+{
+	failure_scope(size_t const constructions, size_t const allocations)
+	{
+		g_constructions_until_throw = constructions;
+		g_allocations_until_failure = allocations;
+	}
+
+	failure_scope(failure_scope const&) = delete;
+	failure_scope& operator=(failure_scope const&) = delete;
+
+	~failure_scope()
+	{
+		g_constructions_until_throw = static_cast<size_t>(-1);
+		g_allocations_until_failure = static_cast<size_t>(-1);
+	}
+};
+
+// Decrements a countdown and returns true when it reaches zero. SIZE_MAX disables the countdown.
+bool count_down(size_t& countdown)
+{
+	if (countdown == static_cast<size_t>(-1))
+	{
+		return false;
+	}
+	return countdown-- == 0;
+}
+
+struct failing_allocator
+{
+	static constexpr bool is_always_equal = true;
+	static constexpr bool is_propagatable = true;
+
+	[[nodiscard]] allocation allocate(size_t const min_size, size_t const max_size) const noexcept
+	{
+		if (count_down(g_allocations_until_failure))
+		{
+			return allocation(nullptr);
+		}
+		return new_allocator().allocate(min_size, max_size);
+	}
+
+	void deallocate(allocation const allocation) const noexcept
+	{
+		new_allocator().deallocate(allocation);
+	}
+};
+
+// Every constructor other than the move constructor may throw.
+struct throwing_element : test::counted
+{
+	size_t value;
+
+	throwing_element()
+		: value(0)
+	{
+		maybe_throw();
+	}
+
+	throwing_element(size_t const value)
+		: value(value)
+	{
+		maybe_throw();
+	}
+
+	throwing_element(throwing_element const& other)
+		: test::counted(other)
+		, value(other.value)
+	{
+		maybe_throw();
+	}
+
+	throwing_element(throwing_element&& other) noexcept
+		: test::counted(other)
+		, value(other.value)
+	{
+	}
+
+	throwing_element& operator=(throwing_element const&) = default;
+	throwing_element& operator=(throwing_element&&) = default;
+
+	~throwing_element()
+	{
+		value = static_cast<size_t>(-1);
+	}
+
+private:
+	static void maybe_throw()
+	{
+		if (count_down(g_constructions_until_throw))
+		{
+			throw std::runtime_error("construction");
+		}
+	}
+};
+
+// A single pass input iterator with a separate sentinel type, so that its ranges are neither
+// sized nor forward ranges.
+struct input_only_iterator
+{
+	using value_type = size_t;
+	using difference_type = ptrdiff_t;
+
+	size_t const* m_ptr;
+
+	size_t operator*() const
+	{
+		return *m_ptr;
+	}
+
+	input_only_iterator& operator++()
+	{
+		++m_ptr;
+		return *this;
+	}
+
+	void operator++(int)
+	{
+		++m_ptr;
+	}
+};
+
+struct input_only_sentinel
+{
+	size_t const* m_end;
+
+	friend bool operator==(input_only_iterator const& it, input_only_sentinel const& sentinel)
+	{
+		return it.m_ptr == sentinel.m_end;
+	}
+};
+
+static_assert(std::input_iterator<input_only_iterator>);
+static_assert(!std::forward_iterator<input_only_iterator>);
+static_assert(!std::sized_sentinel_for<input_only_sentinel, input_only_iterator>);
+
+enum class growing_operation
+{
+	emplace_back,
+	push_back_copy,
+	emplace,
+	push_back_n,
+	push_back_default,
+	append_range,
+	append_input_range,
+	insert_count,
+	insert_default,
+	insert_range,
+	insert_input_range,
+	resize,
+	resize_default,
+	resize_value,
+};
+
+// Applies an operation adding three elements (one for the single element operations) to both a
+// vector and a model of its values.
+template<typename Vector>
+void apply(growing_operation const operation, Vector& vec, std::vector<size_t>& model)
+{
+	size_t const index = vec.size() / 2;
+	std::vector<size_t> const range = { 200, 201, 202 };
+
+	switch (operation)
+	{
+	case growing_operation::emplace_back:
+		vec.emplace_back(size_t{ 100 });
+		model.push_back(100);
+		break;
+
+	case growing_operation::push_back_copy:
+		{
+			throwing_element const element(101);
+			vec.push_back(element);
+			model.push_back(101);
+		}
+		break;
+
+	case growing_operation::emplace:
+		{
+			auto const it = vec.emplace(vec.begin() + index, size_t{ 102 });
+			REQUIRE(it == vec.begin() + index);
+			model.insert(model.begin() + static_cast<ptrdiff_t>(index), 102);
+		}
+		break;
+
+	case growing_operation::push_back_n:
+		{
+			throwing_element const element(103);
+			vec.push_back_n(3, element);
+			model.insert(model.end(), 3, 103);
+		}
+		break;
+
+	case growing_operation::push_back_default:
+		vec.push_back_default(3);
+		model.insert(model.end(), 3, 0);
+		break;
+
+	case growing_operation::append_range:
+		vec.append_range(range);
+		model.insert(model.end(), range.begin(), range.end());
+		break;
+
+	case growing_operation::append_input_range:
+		{
+			std::ranges::subrange const input(
+				input_only_iterator{ range.data() },
+				input_only_sentinel{ range.data() + range.size() });
+
+			size_t const old_size = vec.size();
+			auto const it = vec.append_range(input);
+			REQUIRE(it == vec.begin() + static_cast<ptrdiff_t>(old_size));
+			model.insert(model.end(), range.begin(), range.end());
+		}
+		break;
+
+	case growing_operation::insert_count:
+		{
+			throwing_element const element(104);
+			auto const it = vec.insert(vec.begin() + index, 3, element);
+			REQUIRE(it == vec.begin() + index);
+			model.insert(model.begin() + static_cast<ptrdiff_t>(index), 3, 104);
+		}
+		break;
+
+	case growing_operation::insert_default:
+		{
+			auto const it = vec.insert_default(vec.begin() + index, 3);
+			REQUIRE(it == vec.begin() + index);
+			model.insert(model.begin() + static_cast<ptrdiff_t>(index), 3, 0);
+		}
+		break;
+
+	case growing_operation::insert_range:
+		{
+			auto const it = vec.insert_range(vec.begin() + index, range);
+			REQUIRE(it == vec.begin() + index);
+			model.insert(model.begin() + static_cast<ptrdiff_t>(index), range.begin(), range.end());
+		}
+		break;
+
+	case growing_operation::insert_input_range:
+		{
+			std::ranges::subrange const input(
+				input_only_iterator{ range.data() },
+				input_only_sentinel{ range.data() + range.size() });
+			static_assert(!std::ranges::sized_range<decltype(input)>);
+
+			auto const it = vec.insert_range(vec.begin() + index, input);
+			REQUIRE(it == vec.begin() + index);
+			model.insert(model.begin() + static_cast<ptrdiff_t>(index), range.begin(), range.end());
+		}
+		break;
+
+	case growing_operation::resize:
+		vec.resize(vec.size() + 3);
+		model.resize(model.size() + 3, 0);
+		break;
+
+	case growing_operation::resize_default:
+		vec.resize_default(vec.size() + 3);
+		model.resize(model.size() + 3, 0);
+		break;
+
+	case growing_operation::resize_value:
+		{
+			throwing_element const element(105);
+			vec.resize(vec.size() + 3, element);
+			model.resize(model.size() + 3, 105);
+		}
+		break;
+	}
+}
+
+template<typename Vector>
+void check_growing_operation_failure()
+{
+	growing_operation const operation = GENERATE(
+		growing_operation::emplace_back,
+		growing_operation::push_back_copy,
+		growing_operation::emplace,
+		growing_operation::push_back_n,
+		growing_operation::push_back_default,
+		growing_operation::append_range,
+		growing_operation::append_input_range,
+		growing_operation::insert_count,
+		growing_operation::insert_default,
+		growing_operation::insert_range,
+		growing_operation::insert_input_range,
+		growing_operation::resize,
+		growing_operation::resize_default,
+		growing_operation::resize_value);
+
+	// 0 and 8 fill local storage of capacity 8 partially and completely.
+	size_t const initial_size = GENERATE(as<size_t>(), 0, 3, 8);
+	bool const spare_capacity = GENERATE(false, true);
+
+	// Fail the first, second or third construction, or the allocation, or nothing.
+	enum class failure { construction_0, construction_1, construction_2, allocation, none };
+	failure const f = GENERATE(
+		failure::construction_0,
+		failure::construction_1,
+		failure::construction_2,
+		failure::allocation,
+		failure::none);
+
+	CAPTURE(operation, initial_size, spare_capacity, f);
+
+	test::scoped_count const instance_count;
+	{
+		Vector vec;
+		std::vector<size_t> model;
+
+		if (spare_capacity)
+		{
+			vec.reserve(initial_size + 10);
+		}
+		for (size_t i = 0; i < initial_size; ++i)
+		{
+			vec.emplace_back(i);
+			model.push_back(i);
+		}
+
+		std::vector<size_t> const before = model;
+		bool threw = false;
+
+		{
+			failure_scope const scope(
+				f <= failure::construction_2 ? static_cast<size_t>(f) : static_cast<size_t>(-1),
+				f == failure::allocation ? 0 : static_cast<size_t>(-1));
+
+			try
+			{
+				apply(operation, vec, model);
+			}
+			catch (std::runtime_error const&)
+			{
+				REQUIRE(f <= failure::construction_2);
+				threw = true;
+			}
+			catch (std::bad_alloc const&)
+			{
+				REQUIRE(f == failure::allocation);
+				threw = true;
+			}
+		}
+
+		if (threw)
+		{
+			// The vector is unchanged.
+			model = before;
+		}
+		CAPTURE(threw);
+
+		REQUIRE(vec.size() == model.size());
+		REQUIRE(std::ranges::equal(values(vec), model));
+		REQUIRE(instance_count.count() == static_cast<test::detail::instance_count_type>(vec.size()));
+
+		// The vector remains usable.
+		vec.emplace_back(size_t{ 1000 });
+		model.push_back(1000);
+		REQUIRE(std::ranges::equal(values(vec), model));
+	}
+	REQUIRE(instance_count.empty());
+}
+
+// The move constructor throws once a given number of moves have succeeded.
+struct throwing_move_element : test::counted
+{
+	static inline size_t moves_until_throw = static_cast<size_t>(-1);
+
+	size_t value = 0;
+
+	throwing_move_element() = default;
+
+	throwing_move_element(throwing_move_element&& other)
+		: test::counted(other)
+		, value(other.value)
+	{
+		if (count_down(moves_until_throw))
+		{
+			throw std::runtime_error("move");
+		}
+	}
+
+	throwing_move_element& operator=(throwing_move_element&&) = default;
+};
+
+} // namespace
+
+TEST_CASE("vector growing operations that throw leave the vector unchanged", "[container][vector]")
+{
+	check_growing_operation_failure<small_vector<throwing_element, 0, failing_allocator>>();
+}
+
+TEST_CASE("small_vector growing operations that throw leave the vector unchanged", "[container][vector]")
+{
+	check_growing_operation_failure<small_vector<throwing_element, 8, failing_allocator>>();
+}
+
+TEST_CASE("vector::pop_back_value leaves the element in place when the move throws", "[container][vector]")
+{
+	test::scoped_count const instance_count;
+	{
+		small_vector<throwing_move_element, 4> vec;
+		vec.push_back_default(3);
+		for (size_t i = 0; i < 3; ++i)
+		{
+			vec[i].value = i;
+		}
+
+		throwing_move_element::moves_until_throw = 0;
+		CHECK_THROWS_AS((void)vec.pop_back_value(), std::runtime_error);
+		throwing_move_element::moves_until_throw = static_cast<size_t>(-1);
+
+		REQUIRE(vec.size() == 3);
+		REQUIRE(std::ranges::equal(values(vec), std::vector<size_t>{ 0, 1, 2 }));
+		REQUIRE(instance_count.count() == 3);
+
+		throwing_move_element const element = vec.pop_back_value();
+		REQUIRE(element.value == 2);
+		REQUIRE(vec.size() == 2);
+		REQUIRE(std::ranges::equal(values(vec), std::vector<size_t>{ 0, 1 }));
+		REQUIRE(instance_count.count() == 3);
 	}
 	REQUIRE(instance_count.empty());
 }

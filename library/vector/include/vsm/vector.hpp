@@ -978,11 +978,13 @@ public:
 		{
 			if constexpr (!std::is_nothrow_default_constructible_v<T>)
 			{
-				detail::_vector_erase<T>(*this, hole, count);
+				detail::_vector_erase<T>(*this, hole, hole + count);
 			}
 
 			vsm_except_rethrow;
 		}
+
+		return iterator(hole);
 	}
 
 	iterator insert(const_iterator const pos, size_t const count, T const& value)
@@ -1008,11 +1010,13 @@ public:
 		{
 			if constexpr (!std::is_nothrow_copy_constructible_v<T>)
 			{
-				detail::_vector_erase<T>(*this, hole, count);
+				detail::_vector_erase<T>(*this, hole, hole + count);
 			}
 
 			vsm_except_rethrow;
 		}
+
+		return iterator(hole);
 	}
 
 	template<std::input_iterator Iterator>
@@ -1047,11 +1051,13 @@ public:
 		{
 			if constexpr (!std::is_nothrow_convertible_v<std::iter_reference_t<Iterator>, T>)
 			{
-				detail::_vector_erase<T>(*this, hole, count);
+				detail::_vector_erase<T>(*this, hole, hole + count);
 			}
 
 			vsm_except_rethrow;
 		}
+
+		return iterator(hole);
 	}
 
 	template<std::ranges::input_range R>
@@ -1075,7 +1081,7 @@ public:
 	}
 
 	template<std::input_iterator Iterator, std::sentinel_for<Iterator> Sentinel>
-	iterator insert_range(const_iterator const pos, Iterator const begin, Sentinel const end)
+	iterator insert_range(const_iterator const pos, Iterator begin, Sentinel const end)
 		requires std::convertible_to<std::iter_reference_t<Iterator>, T>
 	{
 		if constexpr (std::sized_sentinel_for<Sentinel, Iterator>)
@@ -1087,14 +1093,29 @@ public:
 		}
 		else
 		{
-			size_t const index = static_cast<size_t>(begin - this->template _get_ptr<T>());
+			vsm_assert(pos >= this->template _get_ptr<T>());
+			vsm_assert(pos <= this->template _get_ptr<T>() + this->m_size);
 
-			for (size_t i = index; begin != end; ++i, (void)++begin)
+			size_t const index = static_cast<size_t>(pos - this->template _get_ptr<T>());
+			size_t const old_size = this->m_size;
+
+			vsm_except_try
 			{
-				insert(pos, this->template _get_ptr<T>() + i, *begin);
+				for (; begin != end; ++begin)
+				{
+					push_back(*begin);
+				}
+			}
+			vsm_except_catch (...)
+			{
+				pop_back(this->m_size - old_size);
+				vsm_except_rethrow;
 			}
 
-			return this->template _get_ptr<T>() + index;
+			T* const ptr = this->template _get_ptr<T>();
+			std::rotate(ptr + index, ptr + old_size, ptr + this->m_size);
+
+			return iterator(ptr + index);
 		}
 	}
 
@@ -1214,9 +1235,17 @@ public:
 		{
 			size_t const old_size = this->m_size;
 
-			for (; begin != end; ++begin)
+			vsm_except_try
 			{
-				push_back(*begin);
+				for (; begin != end; ++begin)
+				{
+					push_back(*begin);
+				}
+			}
+			vsm_except_catch (...)
+			{
+				pop_back(this->m_size - old_size);
+				vsm_except_rethrow;
 			}
 
 			return iterator(this->template _get_ptr<T>() + old_size);

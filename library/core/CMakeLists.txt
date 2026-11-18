@@ -106,6 +106,7 @@ vsm_add_library(
 		Catch2::Catch2WithMain
 
 	TEST_SOURCES
+		source/vsm/test/allocator.cpp
 		source/vsm/test/atomic.cpp
 		source/vsm/test/flags.cpp
 		source/vsm/test/float.cpp
