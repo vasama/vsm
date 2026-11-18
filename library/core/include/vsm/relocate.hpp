@@ -336,6 +336,8 @@ std::pair<SourceIterator, OutputIterator> uninitialized_relocate_n(
 
 		vsm_except_try
 		{
+			vsm_clang_diagnostic(push)
+			vsm_clang_diagnostic(ignored "-Wfor-loop-analysis")
 			for (; c_n > 0; --n, (void)++src_beg, (void)++out_pos)
 			{
 				if constexpr (use_trivial_copy)
@@ -353,6 +355,8 @@ std::pair<SourceIterator, OutputIterator> uninitialized_relocate_n(
 					std::destroy_at(p);
 				}
 			}
+			vsm_clang_diagnostic(pop)
+
 			return { c_src_beg, c_out_pos };
 		}
 		vsm_except_catch(...)

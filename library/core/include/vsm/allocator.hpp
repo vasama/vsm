@@ -90,9 +90,15 @@ template<typename T>
 concept memory_resource = requires (T& t, size_t const& s, allocation const& a)
 {
 	// allocation allocate(size_t min_size, size_t max_size) /* const */;
+	//
+	// Allocates at least min_size and at most max_size bytes. The returned allocation holds the
+	// size actually allocated, which the caller may use in full. On failure, its storage is null.
 	{ t.allocate(s, s) } noexcept -> std::same_as<allocation>;
 
 	// void deallocate(allocation allocation) /* const */;
+	//
+	// Deallocates storage returned by allocate. The size passed may be any size from the min_size
+	// requested up to the size returned, so that callers need not store the size returned.
 	{ t.deallocate(a) } noexcept -> std::same_as<void>;
 };
 
