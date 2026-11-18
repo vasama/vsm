@@ -3,8 +3,10 @@
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <new>
 #include <ranges>
 #include <stdexcept>
 #include <string>
@@ -228,5 +230,54 @@ TEMPLATE_LIST_TEST_CASE(
 	{
 		REQUIRE(set.contains(i));
 		REQUIRE(!set.contains(count + i));
+	}
+}
+
+namespace {
+
+// Fails every allocation, recording the requested size.
+struct recording_failing_allocator
+{
+	static inline size_t requested_size = 0;
+
+	[[nodiscard]] allocation allocate(
+		size_t const min_size,
+		[[maybe_unused]] size_t const max_size) const noexcept
+	{
+		requested_size = min_size;
+		return allocation(nullptr);
+	}
+
+	void deallocate([[maybe_unused]] allocation const allocation) const noexcept
+	{
+	}
+};
+
+template<typename Set>
+void check_max_size_storage()
+{
+	Set set;
+
+	recording_failing_allocator::requested_size = 0;
+	CHECK_THROWS_AS(set.reserve(set.max_size()), std::bad_alloc);
+
+	// The storage size does not overflow: it holds at least max_size() elements.
+	CHECK(recording_failing_allocator::requested_size / sizeof(typename Set::value_type) >= set.max_size());
+}
+
+} // namespace
+
+TEST_CASE(
+	"array_set reserving max_size requests storage for max_size elements",
+	"[hash_table][array_table][array_set]")
+{
+	SECTION("1 byte elements")
+	{
+		check_max_size_storage<array_set<char, default_key_selector, recording_failing_allocator>>();
+	}
+
+	SECTION("1024 byte elements")
+	{
+		check_max_size_storage<array_set<std::array<char, 1024>, default_key_selector, recording_failing_allocator>>();
 	}
 }

@@ -15,6 +15,7 @@
 #include <vsm/swap.hpp>
 #include <vsm/utility.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <limits>
@@ -411,6 +412,18 @@ inline constexpr size_t _swiss_table_storage_size(size_t const capacity, size_t 
 	return capacity * sizeof_t + capacity + _swiss_table_group_size + 1;
 }
 
+inline constexpr size_t _swiss_table_max_capacity(size_t const sizeof_t)
+{
+	// The storage size is capacity * (sizeof_t + 1) + _swiss_table_group_size + 1.
+	size_t const max_capacity =
+		(std::numeric_limits<size_t>::max() - _swiss_table_group_size - 1) / (sizeof_t + 1);
+
+	// Capacities are of the form 2^k - 1.
+	return std::min(
+		std::numeric_limits<size_t>::max() / 2,
+		std::bit_floor(max_capacity + 1) - 1);
+}
+
 vsm_msvc_warning(push)
 vsm_msvc_warning(disable: 4584) // 'T' is already a base-class of 'U'
 
@@ -653,7 +666,7 @@ void _swiss_table_refresh(_swiss_table_with_policies<P>& table)
 
 	for (size_t old_index = 0; old_index < capacity; ++old_index)
 	{
-		if (_swiss_table_ctrl_get(ctrl, old_index) == _swiss_table_ctrl::tomb)
+		if (_swiss_table_ctrl_get(ctrl, old_index) != _swiss_table_ctrl::tomb)
 		{
 			continue;
 		}
@@ -759,16 +772,16 @@ void _swiss_table_rehash(
 template<typename A>
 unsigned char* _swiss_table_allocate(A const& allocator, size_t const sizeof_t, size_t& capacity)
 {
-	// TODO: Specify max allocation size.
 	auto const new_allocation = vsm::allocate_or_throw(
 		allocator,
-		_swiss_table_storage_size(capacity, sizeof_t));
+		_swiss_table_storage_size(capacity, sizeof_t),
+		_swiss_table_storage_size(_swiss_table_max_capacity(sizeof_t), sizeof_t));
 
 	while (true)
 	{
 		size_t const new_capacity = capacity * 2 + 1;
 
-		if (new_capacity > std::numeric_limits<size_t>::max() / 2)
+		if (new_capacity > _swiss_table_max_capacity(sizeof_t))
 		{
 			break;
 		}
@@ -820,7 +833,7 @@ void _swiss_table_resize_1(_swiss_table_with_allocator<P, A>& table, size_t new_
 	vsm_assert(std::has_single_bit(new_capacity + 1));
 	vsm_assert(_swiss_table_max_size(new_capacity) >= table.m_size);
 
-	if (new_capacity > std::numeric_limits<size_t>::max() / 2)
+	if (new_capacity > _swiss_table_max_capacity(sizeof(T)))
 	{
 		vsm_except_throw_or_terminate(std::length_error("swiss table size out of range"));
 	}
@@ -1412,7 +1425,7 @@ public:
 
 	[[nodiscard]] size_t max_size() const noexcept
 	{
-		return _swiss_table_max_size(std::numeric_limits<size_t>::max() / 2);
+		return _swiss_table_max_size(_swiss_table_max_capacity(sizeof(T)));
 	}
 
 	[[nodiscard]] size_t capacity() const noexcept
@@ -1423,6 +1436,11 @@ public:
 	void reserve(size_t const min_capacity)
 	{
 		static_assert(is_nothrow_relocatable_v<T>);
+
+		if (min_capacity > max_size())
+		{
+			vsm_except_throw_or_terminate(std::length_error("swiss table size out of range"));
+		}
 
 		if (min_capacity > _swiss_table_max_size(this->m_capacity))
 		{

@@ -15,6 +15,7 @@
 #include <vsm/swap.hpp>
 #include <vsm/utility.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <limits>
 #include <utility>
@@ -280,6 +281,19 @@ inline constexpr size_t _array_table_min_capacity_for(size_t const min_max_size)
 }
 
 template<typename I>
+constexpr size_t _array_table_max_hash_mask(size_t const sizeof_t)
+{
+	// The storage size is at most (hash_mask + 1) * (sizeof(_array_table_bucket<I>) + sizeof_t).
+	size_t const max_bucket_count =
+		std::numeric_limits<size_t>::max() / (sizeof(_array_table_bucket<I>) + sizeof_t);
+
+	// Hash masks are of the form 2^k - 1.
+	return std::min<size_t>(
+		std::numeric_limits<I>::max() / 2,
+		std::bit_floor(max_bucket_count) - 1);
+}
+
+template<typename I>
 constexpr size_t _array_table_storage_size(size_t const hash_mask, size_t const sizeof_t)
 {
 	return
@@ -542,16 +556,16 @@ _array_table_bucket<I>* _array_table_allocate(
 	size_t const sizeof_t,
 	size_t& hash_mask)
 {
-	// TODO: Specify max allocation size.
 	auto const new_allocation = vsm::allocate_or_throw(
 		allocator,
-		_array_table_storage_size<I>(hash_mask, sizeof_t));
+		_array_table_storage_size<I>(hash_mask, sizeof_t),
+		_array_table_storage_size<I>(_array_table_max_hash_mask<I>(sizeof_t), sizeof_t));
 
 	while (true)
 	{
 		size_t const new_hash_mask = hash_mask * 2 + 1;
 
-		if (new_hash_mask > std::numeric_limits<I>::max() / 2)
+		if (new_hash_mask > _array_table_max_hash_mask<I>(sizeof_t))
 		{
 			break;
 		}
@@ -605,7 +619,7 @@ void _array_table_resize_1(_array_table_with_allocator<I, P, A>& table, size_t n
 	vsm_assert(std::has_single_bit(new_hash_mask + 1));
 	vsm_assert(_array_table_max_size(new_hash_mask) >= table.m_size);
 
-	if (new_hash_mask > std::numeric_limits<I>::max() / 2)
+	if (new_hash_mask > _array_table_max_hash_mask<I>(sizeof(T)))
 	{
 		vsm_except_throw_or_terminate(std::length_error("deterministic table size out of range"));
 	}
@@ -1090,18 +1104,18 @@ void _array_table_swap(
 		_array_table_with_allocator<I, P, A>& small = lhs.m_is_local ? lhs : rhs;
 		_array_table_with_allocator<I, P, A>& large = lhs.m_is_local ? rhs : lhs;
 
-		size_t const local_hash_mask = small.m_hash_mask;
-		size_t const small_size = small.m_size;
-
 		_array_table<I> const large_table = large;
 		_array_table_bucket<I>* const large_storage = large._get_storage_ptr();
 
 #if vsm_has_address_sanitizer
+		size_t const asan_local_hash_mask = small.m_hash_mask;
+		size_t const asan_small_size = small.m_size;
+
 		_array_table_update_annotation<sizeof(T)>(
 			large._get_storage(),
-			local_hash_mask,
+			asan_local_hash_mask,
 			/* old_size: */ 0,
-			/* new_size: */ _array_table_max_size(local_hash_mask));
+			/* new_size: */ _array_table_max_size(asan_local_hash_mask));
 #endif
 
 		_array_table_move<T>(large, small);
@@ -1109,8 +1123,8 @@ void _array_table_swap(
 #if vsm_has_address_sanitizer
 		_array_table_update_annotation<sizeof(T)>(
 			small._get_storage(),
-			local_hash_mask,
-			/* old_size: */ small_size,
+			asan_local_hash_mask,
+			/* old_size: */ asan_small_size,
 			/* new_size: */ 0);
 #endif
 
@@ -1174,7 +1188,7 @@ public:
 
 	[[nodiscard]] size_t max_size() const noexcept
 	{
-		return _array_table_max_size(std::numeric_limits<I>::max() / 2);
+		return _array_table_max_size(_array_table_max_hash_mask<I>(sizeof(T)));
 	}
 
 	[[nodiscard]] size_t capacity() const noexcept
@@ -1185,6 +1199,11 @@ public:
 	void reserve(size_t const min_capacity)
 	{
 		static_assert(is_nothrow_relocatable_v<T>);
+
+		if (min_capacity > max_size())
+		{
+			vsm_except_throw_or_terminate(std::length_error("deterministic table size out of range"));
+		}
 
 		if (min_capacity > _array_table_max_size(this->m_hash_mask))
 		{

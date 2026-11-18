@@ -7,6 +7,8 @@
 #include <array>
 #include <cstdint>
 #include <iterator>
+#include <limits>
+#include <new>
 #include <ranges>
 #include <stdexcept>
 #include <string>
@@ -338,6 +340,29 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
+	"array_map reserve beyond max_size throws",
+	"[hash_table][array_table][array_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	map_type map;
+	REQUIRE(map.insert(size_t(1), 10u).inserted);
+	size_t const capacity = map.capacity();
+
+	size_t const max_size = map.max_size();
+	size_t const min_capacity = GENERATE_COPY(max_size + 1, std::numeric_limits<size_t>::max());
+	CAPTURE(min_capacity);
+
+	CHECK_THROWS_AS(map.reserve(min_capacity), std::length_error);
+
+	// The table is unchanged.
+	CHECK(map.capacity() == capacity);
+	CHECK(map.size() == 1);
+	CHECK(map.at(size_t(1)) == 10u);
+}
+
+TEMPLATE_LIST_TEST_CASE(
 	"array_map reserve allocates capacity up front",
 	"[hash_table][array_table][array_map]",
 	map_types)
@@ -465,6 +490,13 @@ TEST_CASE(
 
 	REQUIRE(map.find_ptr(std::string_view("ab")) == nullptr);
 	REQUIRE(map.find_ptr("abcd") == nullptr);
+
+	CHECK(map.at(std::string_view("abc")) == 10u);
+	CHECK_THROWS_AS(map.at(std::string_view("ab")), std::out_of_range);
+
+	auto const& const_map = map;
+	CHECK(const_map.at(std::string_view("abc")) == 10u);
+	CHECK_THROWS_AS(const_map.at(std::string_view("ab")), std::out_of_range);
 }
 
 TEST_CASE(
@@ -667,6 +699,121 @@ TEST_CASE(
 
 	REQUIRE(map.erase(key) == 1);
 	REQUIRE(map.empty());
+}
+
+// Returns four times the requested size, up to max_size, and checks that each deallocation passes
+// a size between the requested and the returned one.
+struct oversizing_allocator
+{
+	static constexpr bool is_always_equal = true;
+	static constexpr bool is_propagatable = true;
+
+	struct sizes
+	{
+		size_t requested;
+		size_t returned;
+	};
+
+	static inline std::unordered_map<void*, sizes> allocations;
+	static inline size_t bad_deallocations = 0;
+
+	[[nodiscard]] allocation allocate(size_t const min_size, size_t const max_size) const noexcept
+	{
+		size_t const size = std::max(min_size, std::min(max_size, min_size * 4));
+		void* const storage = ::operator new(size, std::nothrow);
+
+		if (storage != nullptr)
+		{
+			allocations.emplace(storage, sizes{ min_size, size });
+		}
+
+		return allocation(storage, size);
+	}
+
+	void deallocate(allocation const allocation) const noexcept
+	{
+		auto const it = allocations.find(allocation.storage);
+
+		if (it == allocations.end())
+		{
+			++bad_deallocations;
+			return;
+		}
+
+		auto const [requested, returned] = it->second;
+		if (allocation.size < requested || allocation.size > returned)
+		{
+			++bad_deallocations;
+		}
+
+		::operator delete(allocation.storage, returned);
+		allocations.erase(it);
+	}
+};
+
+TEMPLATE_TEST_CASE_SIG(
+	"array_map uses the extra space of an oversized allocation",
+	"[hash_table][array_table][array_map]",
+	((size_t Capacity), Capacity),
+	0, 15)
+{
+	using map_type = small_array_map<
+		size_t,
+		std::string,
+		Capacity,
+		default_key_selector,
+		oversizing_allocator>;
+
+	using default_map_type = small_array_map<size_t, std::string, Capacity>;
+
+	// Long enough to be allocated, so that lost or duplicated elements are detected.
+	auto const value = [](size_t const key)
+	{
+		return std::string(32, 'x') + std::to_string(key);
+	};
+
+	oversizing_allocator::bad_deallocations = 0;
+
+	{
+		map_type map;
+		default_map_type default_map;
+
+		// The extra space puts the table ahead of the default one by at least one growth step
+		// after each allocation, until the default one catches up by growing.
+		bool larger = false;
+		for (size_t i = 0; i < 100; ++i)
+		{
+			REQUIRE(map.insert(i, value(i)).inserted);
+			REQUIRE(default_map.insert(i, value(i)).inserted);
+
+			REQUIRE(map.capacity() >= default_map.capacity());
+			larger |= map.capacity() > default_map.capacity();
+		}
+		CHECK(larger);
+
+		map_type reserved;
+		default_map_type default_reserved;
+		reserved.reserve(1000);
+		default_reserved.reserve(1000);
+		CHECK(reserved.capacity() > default_reserved.capacity());
+
+		// Moving, swapping and destroying deallocate storage allocated for other tables.
+		map_type moved(vsm_move(map));
+		reserved = vsm_move(moved);
+		map.swap(reserved);
+		reserved.clear();
+
+		REQUIRE(map.size() == 100);
+		for (size_t i = 0; i < 100; ++i)
+		{
+			auto const* const element = map.find_ptr(i);
+			REQUIRE(element != nullptr);
+			REQUIRE(element->value == value(i));
+		}
+	}
+
+	CHECK(oversizing_allocator::allocations.empty());
+	CHECK(oversizing_allocator::bad_deallocations == 0);
 }
 
 } // namespace

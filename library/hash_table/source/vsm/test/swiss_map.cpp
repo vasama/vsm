@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
+#include <new>
 #include <ranges>
 #include <stdexcept>
 #include <string>
@@ -286,6 +288,163 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
+	"swiss_map clogged with tombs is rehashed in place",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, std::string>;
+
+	// Long enough to be allocated, so that lost or duplicated elements are detected.
+	auto const value = [](size_t const key)
+	{
+		return std::string(32, 'x') + std::to_string(key);
+	};
+
+	// 28 fits in the local storage of the small map.
+	size_t const capacity = GENERATE(as<size_t>(), 28, 112);
+	CAPTURE(capacity);
+
+	map_type map;
+
+	// Keys [first_key, next_key) are in the map.
+	size_t first_key = 0;
+	size_t next_key = 0;
+
+	auto const insert = [&]()
+	{
+		size_t const key = next_key++;
+		REQUIRE(map.insert(key, value(key)).inserted);
+	};
+
+	auto const erase = [&]()
+	{
+		REQUIRE(map.erase(first_key++) == 1);
+	};
+
+	while (map.capacity() < capacity)
+	{
+		insert();
+	}
+	REQUIRE(map.capacity() == capacity);
+
+	// Fill the table, so that erasing leaves tombs.
+	while (map.size() < capacity)
+	{
+		insert();
+	}
+	while (map.size() > capacity / 2)
+	{
+		erase();
+	}
+
+	// Inserting new keys uses up the free slots. A table that is at most half full is then
+	// rehashed in place instead of growing.
+	for (size_t i = 0; i < 20 * capacity; ++i)
+	{
+		erase();
+		insert();
+		REQUIRE(map.capacity() == capacity);
+	}
+
+	REQUIRE(map.size() == next_key - first_key);
+	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == map.size());
+
+	for (size_t key = 0; key < next_key; ++key)
+	{
+		auto const* const element = map.find_ptr(key);
+
+		if (key < first_key)
+		{
+			REQUIRE(element == nullptr);
+		}
+		else
+		{
+			REQUIRE(element != nullptr);
+			REQUIRE(element->value == value(key));
+		}
+	}
+}
+
+TEMPLATE_TEST_CASE_SIG(
+	"swiss_map rehashed in place moves elements back towards their home group",
+	"[hash_table][swiss_table][swiss_map]",
+	((size_t Capacity), Capacity),
+	0, 56)
+{
+	// Without hashing, a key is its own hash: the probe sequence starts at slot (key >> 7) & 63, and
+	// the low 7 bits are stored in the control byte.
+	using map_type = small_swiss_map<
+		size_t,
+		std::string,
+		Capacity,
+		default_key_selector,
+		default_allocator,
+		/* Hasher: */ std::identity>;
+
+	// Long enough to be allocated, so that lost or duplicated elements are detected.
+	auto const value = [](size_t const key)
+	{
+		return std::string(32, 'x') + std::to_string(key);
+	};
+
+	// Distinct control bytes, so that an element left in a slot marked for another one is not found.
+	auto const key = [](size_t const home, size_t const i)
+	{
+		return (home + 64 * i) << 7 | i;
+	};
+
+	map_type map;
+	map.reserve(56);
+	REQUIRE(map.capacity() == 56); // 63 slots.
+
+	// With groups of 16 slots, the probe sequence of home 48 visits slots 48-62, 0-15, 32-47 and
+	// 16-31, so the table is filled in that order.
+	for (size_t i = 0; i < 56; ++i)
+	{
+		REQUIRE(map.insert(key(48, i), value(i)).inserted);
+	}
+
+	// Each erased slot is in a full window and becomes a tomb, so no free slots are regained.
+	for (size_t i = 0; i < 3; ++i)
+	{
+		REQUIRE(map.erase(key(48, i)) == 1);
+	}
+	for (size_t i = 31; i < 56; ++i)
+	{
+		REQUIRE(map.erase(key(48, i)) == 1);
+	}
+	REQUIRE(map.size() == 28);
+
+	// The first free slot for home 25 is an empty one. The table, which is half full, is rehashed
+	// in place: the elements in slots 0-2 move into the empty slots 48-50, and the next one swaps
+	// places with an element yet to be rehashed.
+	REQUIRE(map.insert(key(25, 0), value(1000)).inserted);
+	REQUIRE(map.capacity() == 56);
+
+	REQUIRE(map.size() == 29);
+	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == 29);
+
+	for (size_t i = 0; i < 56; ++i)
+	{
+		auto const* const element = map.find_ptr(key(48, i));
+
+		if (i < 3 || i >= 31)
+		{
+			REQUIRE(element == nullptr);
+		}
+		else
+		{
+			REQUIRE(element != nullptr);
+			REQUIRE(element->value == value(i));
+		}
+	}
+
+	auto const* const element = map.find_ptr(key(25, 0));
+	REQUIRE(element != nullptr);
+	REQUIRE(element->value == value(1000));
+}
+
+TEMPLATE_LIST_TEST_CASE(
 	"swiss_map tables can be swapped",
 	"[hash_table][swiss_table][swiss_map]",
 	map_types)
@@ -366,6 +525,29 @@ TEMPLATE_LIST_TEST_CASE(
 	map_type const& const_map = map;
 	CHECK(const_map.at(size_t(1)) == 10u);
 	CHECK_THROWS_AS(const_map.at(size_t(2)), std::out_of_range);
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map reserve beyond max_size throws",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	map_type map;
+	REQUIRE(map.insert(size_t(1), 10u).inserted);
+	size_t const capacity = map.capacity();
+
+	size_t const max_size = map.max_size();
+	size_t const min_capacity = GENERATE_COPY(max_size + 1, std::numeric_limits<size_t>::max());
+	CAPTURE(min_capacity);
+
+	CHECK_THROWS_AS(map.reserve(min_capacity), std::length_error);
+
+	// The table is unchanged.
+	CHECK(map.capacity() == capacity);
+	CHECK(map.size() == 1);
+	CHECK(map.at(size_t(1)) == 10u);
 }
 
 TEMPLATE_LIST_TEST_CASE(
@@ -487,6 +669,13 @@ TEST_CASE(
 
 	REQUIRE(map.find_ptr(std::string_view("ab")) == nullptr);
 	REQUIRE(map.find_ptr("abcd") == nullptr);
+
+	CHECK(map.at(std::string_view("abc")) == 10u);
+	CHECK_THROWS_AS(map.at(std::string_view("ab")), std::out_of_range);
+
+	auto const& const_map = map;
+	CHECK(const_map.at(std::string_view("abc")) == 10u);
+	CHECK_THROWS_AS(const_map.at(std::string_view("ab")), std::out_of_range);
 }
 
 TEST_CASE(
@@ -657,5 +846,120 @@ using uint8_map = swiss_map<uint8_t, size_t>;
 static_assert(can_insert<uint8_map, int, size_t>);
 static_assert(can_try_emplace<uint8_map, int, size_t>);
 static_assert(can_insert_or_assign<uint8_map, int, size_t>);
+
+// Returns four times the requested size, up to max_size, and checks that each deallocation passes
+// a size between the requested and the returned one.
+struct oversizing_allocator
+{
+	static constexpr bool is_always_equal = true;
+	static constexpr bool is_propagatable = true;
+
+	struct sizes
+	{
+		size_t requested;
+		size_t returned;
+	};
+
+	static inline std::unordered_map<void*, sizes> allocations;
+	static inline size_t bad_deallocations = 0;
+
+	[[nodiscard]] allocation allocate(size_t const min_size, size_t const max_size) const noexcept
+	{
+		size_t const size = std::max(min_size, std::min(max_size, min_size * 4));
+		void* const storage = ::operator new(size, std::nothrow);
+
+		if (storage != nullptr)
+		{
+			allocations.emplace(storage, sizes{ min_size, size });
+		}
+
+		return allocation(storage, size);
+	}
+
+	void deallocate(allocation const allocation) const noexcept
+	{
+		auto const it = allocations.find(allocation.storage);
+
+		if (it == allocations.end())
+		{
+			++bad_deallocations;
+			return;
+		}
+
+		auto const [requested, returned] = it->second;
+		if (allocation.size < requested || allocation.size > returned)
+		{
+			++bad_deallocations;
+		}
+
+		::operator delete(allocation.storage, returned);
+		allocations.erase(it);
+	}
+};
+
+TEMPLATE_TEST_CASE_SIG(
+	"swiss_map uses the extra space of an oversized allocation",
+	"[hash_table][swiss_table][swiss_map]",
+	((size_t Capacity), Capacity),
+	0, 15)
+{
+	using map_type = small_swiss_map<
+		size_t,
+		std::string,
+		Capacity,
+		default_key_selector,
+		oversizing_allocator>;
+
+	using default_map_type = small_swiss_map<size_t, std::string, Capacity>;
+
+	// Long enough to be allocated, so that lost or duplicated elements are detected.
+	auto const value = [](size_t const key)
+	{
+		return std::string(32, 'x') + std::to_string(key);
+	};
+
+	oversizing_allocator::bad_deallocations = 0;
+
+	{
+		map_type map;
+		default_map_type default_map;
+
+		// The extra space puts the table ahead of the default one by at least one growth step
+		// after each allocation, until the default one catches up by growing.
+		bool larger = false;
+		for (size_t i = 0; i < 100; ++i)
+		{
+			REQUIRE(map.insert(i, value(i)).inserted);
+			REQUIRE(default_map.insert(i, value(i)).inserted);
+
+			REQUIRE(map.capacity() >= default_map.capacity());
+			larger |= map.capacity() > default_map.capacity();
+		}
+		CHECK(larger);
+
+		map_type reserved;
+		default_map_type default_reserved;
+		reserved.reserve(1000);
+		default_reserved.reserve(1000);
+		CHECK(reserved.capacity() > default_reserved.capacity());
+
+		// Moving, swapping and destroying deallocate storage allocated for other tables.
+		map_type moved(vsm_move(map));
+		reserved = vsm_move(moved);
+		map.swap(reserved);
+		reserved.clear();
+
+		REQUIRE(map.size() == 100);
+		for (size_t i = 0; i < 100; ++i)
+		{
+			auto const* const element = map.find_ptr(i);
+			REQUIRE(element != nullptr);
+			REQUIRE(element->value == value(i));
+		}
+	}
+
+	CHECK(oversizing_allocator::allocations.empty());
+	CHECK(oversizing_allocator::bad_deallocations == 0);
+}
 
 } // namespace

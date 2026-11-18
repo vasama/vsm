@@ -99,12 +99,9 @@ void* detail::_swiss_table_insert_1(
 	{
 		resize(table);
 
-		// The table cannot be local after it was just resized.
-		vsm_assert(!table.m_is_local);
-
 		capacity = table.m_capacity;
 
-		data = table._get_storage_ptr();
+		data = table._get_ptr();
 		ctrl = _swiss_table_ctrl_ptr(data, capacity, sizeof_t);
 
 		slot_index = _swiss_table_find_free(ctrl, capacity, hash);
