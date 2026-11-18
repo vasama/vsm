@@ -4,6 +4,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <cstdint>
 #include <ranges>
 
 using namespace vsm;
@@ -64,6 +65,53 @@ static auto values(Range const& range)
 
 template<typename T, size_t Capacity>
 using test_vector = small_vector<T, Capacity>;
+
+template<typename Vector>
+inline constexpr size_t local_capacity_v = 0;
+
+template<typename T, size_t Capacity, typename Allocator>
+inline constexpr size_t local_capacity_v<small_vector<T, Capacity, Allocator>> = Capacity;
+
+// True if the elements of the vector are stored within the vector object itself.
+template<typename Vector>
+static bool is_local(Vector const& vec)
+{
+	auto const data = reinterpret_cast<std::uintptr_t>(vec.data());
+	auto const self = reinterpret_cast<std::uintptr_t>(&vec);
+	return data >= self && data < self + sizeof(vec);
+}
+
+// True if a vector of this type holding size elements is expected to use its local storage.
+template<typename Vector>
+static bool expect_local(size_t const size)
+{
+	return local_capacity_v<Vector> != 0 && size <= local_capacity_v<Vector>;
+}
+
+// Fills a vector with size elements with the values [base, base + size).
+template<typename Vector>
+static void fill(Vector& vec, size_t const size, size_t const base)
+{
+	vec.resize(size);
+	for (size_t i = 0; i < size; ++i)
+	{
+		vec[i].value = base + i;
+	}
+	REQUIRE(is_local(vec) == expect_local<Vector>(size));
+}
+
+// Checks that a vector holds the values [base, base + size) in the expected storage, and remains
+// usable.
+template<typename Vector>
+static void check_moved(Vector& vec, size_t const size, size_t const base)
+{
+	REQUIRE(vec.size() == size);
+	REQUIRE(is_local(vec) == expect_local<Vector>(size));
+	REQUIRE(std::ranges::equal(values(vec), std::views::iota(base, base + size)));
+
+	vec.push_back(base + size);
+	REQUIRE(std::ranges::equal(values(vec), std::views::iota(base, base + size + 1)));
+}
 
 using vector_types = std::tuple
 <
@@ -432,25 +480,16 @@ TEMPLATE_LIST_TEST_CASE("vector can be move constructed", "[container][vector]",
 {
 	test::scoped_count const instance_count;
 	{
+		size_t const size = GENERATE(as<size_t>(), 0, 1, 5, 20, 21, 100);
+		CAPTURE(size);
+
 		TestType vec_1;
-
-		size_t const size = GENERATE(as<size_t>(), 0, 1, 100);
-
-		vec_1.resize(size);
-		for (size_t i = 0; i < size; ++i)
-		{
-			vec_1[i].value = i;
-		}
+		fill(vec_1, size, 0);
 
 		TestType vec_2 = vsm_move(vec_1);
 
-		REQUIRE(vec_1.size() == 0); // NOLINT(clang-analyzer-cplusplus.Move)
-		REQUIRE(vec_2.size() == size);
-
-		for (size_t i = 0; i < size; ++i)
-		{
-			REQUIRE(vec_2[i].value == i);
-		}
+		check_moved(vec_2, size, 0);
+		check_moved(vec_1, 0, 0); // NOLINT(clang-analyzer-cplusplus.Move)
 	}
 	REQUIRE(instance_count.empty());
 }
@@ -459,33 +498,19 @@ TEMPLATE_LIST_TEST_CASE("vector can be move assigned", "[container][vector]", ve
 {
 	test::scoped_count const instance_count;
 	{
+		size_t const size_1 = GENERATE(as<size_t>(), 0, 1, 5, 20, 21, 100);
+		size_t const size_2 = GENERATE(as<size_t>(), 0, 3, 100);
+		CAPTURE(size_1, size_2);
+
 		TestType vec_1;
 		TestType vec_2;
-
-		size_t const size_1 = GENERATE(as<size_t>(), 0, 1, 100);
-		size_t const size_2 = GENERATE(as<size_t>(), 0, 1, 100);
-
-		vec_1.resize(size_1);
-		for (size_t i = 0; i < size_1; ++i)
-		{
-			vec_1[i].value = i;
-		}
-
-		vec_2.resize(size_2);
-		for (size_t i = 0; i < size_2; ++i)
-		{
-			vec_2[i].value = 100 + i;
-		}
+		fill(vec_1, size_1, 0);
+		fill(vec_2, size_2, 1000);
 
 		vec_2 = vsm_move(vec_1);
 
-		REQUIRE(vec_1.size() == 0); // NOLINT(clang-analyzer-cplusplus.Move)
-		REQUIRE(vec_2.size() == size_1);
-
-		for (size_t i = 0; i < size_1; ++i)
-		{
-			REQUIRE(vec_2[i].value == i);
-		}
+		check_moved(vec_2, size_1, 0);
+		check_moved(vec_1, 0, 0); // NOLINT(clang-analyzer-cplusplus.Move)
 	}
 	REQUIRE(instance_count.empty());
 }
@@ -494,38 +519,19 @@ TEMPLATE_LIST_TEST_CASE("two vectors can be swapped", "[container][vector]", vec
 {
 	test::scoped_count const instance_count;
 	{
+		size_t const size_1 = GENERATE(as<size_t>(), 0, 1, 5, 20, 21, 100);
+		size_t const size_2 = GENERATE(as<size_t>(), 0, 3, 20, 100);
+		CAPTURE(size_1, size_2);
+
 		TestType vec_1;
 		TestType vec_2;
-
-		size_t const size_1 = GENERATE(as<size_t>(), 0, 1, 100);
-		size_t const size_2 = GENERATE(as<size_t>(), 0, 1, 100);
-
-		vec_1.resize(size_1);
-		for (size_t i = 0; i < size_1; ++i)
-		{
-			vec_1[i].value = i;
-		}
-
-		vec_2.resize(size_2);
-		for (size_t i = 0; i < size_2; ++i)
-		{
-			vec_2[i].value = 100 + i;
-		}
+		fill(vec_1, size_1, 0);
+		fill(vec_2, size_2, 1000);
 
 		vec_1.swap(vec_2);
 
-		REQUIRE(vec_1.size() == size_2);
-		REQUIRE(vec_2.size() == size_1);
-
-		for (size_t i = 0; i < size_1; ++i)
-		{
-			REQUIRE(vec_2[i].value == i);
-		}
-
-		for (size_t i = 0; i < size_2; ++i)
-		{
-			REQUIRE(vec_1[i].value == 100 + i);
-		}
+		check_moved(vec_1, size_2, 1000);
+		check_moved(vec_2, size_1, 0);
 	}
 	REQUIRE(instance_count.empty());
 }
