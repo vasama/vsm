@@ -2,6 +2,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <ranges>
@@ -10,6 +11,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace vsm;
@@ -201,6 +203,151 @@ TEMPLATE_LIST_TEST_CASE(
 		REQUIRE(map.contains(i));
 		REQUIRE(!map.contains(count + i));
 	}
+}
+
+template<typename Map>
+void check_memory_reuse_after_destruction(auto const make_value)
+{
+	struct bytes
+	{
+		unsigned char data[sizeof(Map)];
+	};
+
+	// The largest count exceeds the local capacity, so that the table grows out of its local
+	// storage.
+	size_t const count = GENERATE(as<size_t>(), 0, 1, 100);
+
+	enum class source { inserted, move_constructed, move_assigned, move_assigned_over_grown };
+	source const how = GENERATE(
+		source::inserted,
+		source::move_constructed,
+		source::move_assigned,
+		source::move_assigned_over_grown);
+	CAPTURE(count, how);
+
+	Map other;
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(other.insert(i, make_value(i)).inserted);
+	}
+
+	std::variant<Map, bytes> variant;
+	switch (how)
+	{
+	case source::inserted:
+		std::get<0>(variant) = Map();
+		for (size_t i = 0; i < count; ++i)
+		{
+			REQUIRE(std::get<0>(variant).insert(i, make_value(i)).inserted);
+		}
+		break;
+
+	case source::move_constructed:
+		variant.template emplace<0>(vsm_move(other));
+		break;
+
+	case source::move_assigned:
+		std::get<0>(variant) = vsm_move(other);
+		break;
+
+	case source::move_assigned_over_grown:
+		// The target has grown out of its local storage before the assignment.
+		for (size_t i = 0; i < 100; ++i)
+		{
+			REQUIRE(std::get<0>(variant).insert(1000 + i, make_value(i)).inserted);
+		}
+		std::get<0>(variant) = vsm_move(other);
+		break;
+	}
+	REQUIRE(std::get<0>(variant).size() == count);
+
+	// Destroys the table and reuses its memory.
+	bytes& b = variant.template emplace<1>();
+	std::ranges::fill(b.data, static_cast<unsigned char>(0xAB));
+	REQUIRE(std::ranges::all_of(b.data, [](unsigned char const c) { return c == 0xAB; }));
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map memory can be reused after the table is destroyed",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	SECTION("trivially destructible values")
+	{
+		check_memory_reuse_after_destruction<typename TestType::template type<size_t, size_t>>(
+			[](size_t const i) { return i; });
+	}
+
+	SECTION("non-trivially destructible values")
+	{
+		check_memory_reuse_after_destruction<typename TestType::template type<size_t, std::string>>(
+			[](size_t const i) { return std::to_string(i); });
+	}
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map tables can be swapped",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, std::string>;
+
+	// Long enough to be allocated, so that lost or duplicated elements are detected.
+	auto const value = [](char const table, size_t const i)
+	{
+		return std::string(32, table) + std::to_string(i);
+	};
+
+	// Both tables use the same keys, so that their local tables have elements in the same slots.
+	// The largest count exceeds the local capacity, so that the table grows out of its local
+	// storage.
+	size_t const lhs_count = GENERATE(as<size_t>(), 0, 3, 100);
+	size_t const rhs_count = GENERATE(as<size_t>(), 0, 5, 100);
+	CAPTURE(lhs_count, rhs_count);
+
+	map_type lhs;
+	for (size_t i = 0; i < lhs_count; ++i)
+	{
+		REQUIRE(lhs.insert(i, value('l', i)).inserted);
+	}
+
+	map_type rhs;
+	for (size_t i = 0; i < rhs_count; ++i)
+	{
+		REQUIRE(rhs.insert(i, value('r', i)).inserted);
+	}
+
+	lhs.swap(rhs);
+
+	auto const check = [&](map_type& map, char const table, size_t const count)
+	{
+		REQUIRE(map.size() == count);
+		REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == count);
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			auto const e = map.find_ptr(i);
+			REQUIRE(e != nullptr);
+			CHECK(e->value == value(table, i));
+		}
+		for (size_t i = count; i < 100; ++i)
+		{
+			CHECK(!map.contains(i));
+		}
+
+		// The table remains usable, including growth.
+		for (size_t i = count; i < count + 100; ++i)
+		{
+			REQUIRE(map.insert(i, value(table, i)).inserted);
+		}
+		for (size_t i = 0; i < count + 100; ++i)
+		{
+			REQUIRE(map.contains(i));
+		}
+	};
+
+	check(lhs, 'r', rhs_count);
+	check(rhs, 'l', lhs_count);
 }
 
 TEMPLATE_LIST_TEST_CASE(

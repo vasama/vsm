@@ -11,11 +11,13 @@
 #include <vsm/sanitizer/address.h>
 #include <vsm/standard.hpp>
 #include <vsm/standard/stdexcept.hpp>
+#include <vsm/swap.hpp>
 #include <vsm/utility.hpp>
 
 #include <array>
 #include <bit>
 #include <limits>
+#include <utility>
 
 namespace vsm::detail {
 
@@ -26,6 +28,7 @@ struct _swiss_table_placeholder_t
 
 enum class _swiss_table_ctrl : int8_t
 {
+	zero            = 0,
 	empty           = static_cast<int8_t>(0x80),
 	tomb            = static_cast<int8_t>(0xFE),
 	end             = static_cast<int8_t>(0xFF),
@@ -723,7 +726,7 @@ void _swiss_table_rehash(
 
 	for (size_t old_slot_index = 0; old_slot_index < old_capacity; ++old_slot_index)
 	{
-		if (_swiss_table_ctrl_get(old_ctrl, old_slot_index) < static_cast<_swiss_table_ctrl>(0))
+		if (_swiss_table_ctrl_get(old_ctrl, old_slot_index) < _swiss_table_ctrl::zero)
 		{
 			continue;
 		}
@@ -935,14 +938,9 @@ void _swiss_table_destroy_elements(_swiss_table& table) noexcept
 
 		for (size_t i = 0; i < capacity; ++i)
 		{
-			if (_swiss_table_ctrl_get(ctrl, i) >= static_cast<_swiss_table_ctrl>(0))
+			if (_swiss_table_ctrl_get(ctrl, i) >= _swiss_table_ctrl::zero)
 			{
-				unsigned char* const slot = data + i * sizeof(T);
-				std::destroy_at(reinterpret_cast<T*>(slot));
-
-#if vsm_has_address_sanitizer
-				__asan_poison_memory_region(slot, sizeof(T));
-#endif
+				std::destroy_at(reinterpret_cast<T*>(data + i * sizeof(T)));
 			}
 		}
 	}
@@ -954,6 +952,10 @@ void _swiss_table_clear(_swiss_table& table) noexcept
 	vsm_assert(table.m_size != 0);
 
 	_swiss_table_destroy_elements<T>(table);
+
+#if vsm_has_address_sanitizer
+	__asan_poison_memory_region(table._get_ptr(), table.m_capacity * sizeof(T));
+#endif
 
 	size_t const capacity = table.m_capacity;
 	size_t const max_size = _swiss_table_max_size(capacity);
@@ -984,12 +986,6 @@ void _swiss_table_initialize(_swiss_table& table, size_t const capacity) noexcep
 		_swiss_table_ctrl_init(
 			_swiss_table_ctrl_ptr(table._get_storage(), capacity, SizeofT),
 			capacity);
-
-#if vsm_has_address_sanitizer
-		__asan_poison_memory_region(
-			table._get_storage(),
-			_swiss_table_storage_size(capacity, SizeofT));
-#endif
 	}
 	else
 	{
@@ -1001,18 +997,16 @@ void _swiss_table_initialize(_swiss_table& table, size_t const capacity) noexcep
 template<typename T, typename P, typename A>
 void _swiss_table_destroy(_swiss_table_with_allocator<P, A>& table) noexcept
 {
-#if vsm_has_address_sanitizer
-	if (table.m_is_local)
-	{
-		__asan_unpoison_memory_region(
-			table._get_storage(),
-			_swiss_table_storage_size(table.m_capacity, sizeof(T)));
-	}
-#endif
-
 	if (table.m_size != 0)
 	{
 		_swiss_table_destroy_elements<T>(table);
+
+#if vsm_has_address_sanitizer
+		if (table.m_is_local)
+		{
+			__asan_poison_memory_region(table._get_storage(), table.m_capacity * sizeof(T));
+		}
+#endif
 	}
 
 	_swiss_table_deallocate(table, sizeof(T));
@@ -1036,12 +1030,6 @@ void _swiss_table_move(
 		_swiss_table_ctrl* const src_ctrl =
 			_swiss_table_ctrl_ptr(src_data, capacity, sizeof(T));
 
-#if vsm_has_address_sanitizer
-		__asan_poison_memory_region(
-			dst_data,
-			_swiss_table_storage_size(capacity, sizeof(T)));
-#endif
-
 		if (src.m_size != 0)
 		{
 #if !vsm_has_address_sanitizer
@@ -1054,7 +1042,7 @@ void _swiss_table_move(
 			{
 				for (size_t i = 0; i < capacity; ++i)
 				{
-					if (_swiss_table_ctrl_get(src_ctrl, i) >= static_cast<_swiss_table_ctrl>(0))
+					if (_swiss_table_ctrl_get(src_ctrl, i) >= _swiss_table_ctrl::zero)
 					{
 						T* const src_slot = reinterpret_cast<T*>(src_data + i * sizeof(T));
 						T* const dst_slot = reinterpret_cast<T*>(dst_data + i * sizeof(T));
@@ -1064,6 +1052,10 @@ void _swiss_table_move(
 #endif
 
 						vsm::relocate_at(src_slot, dst_slot);
+
+#if vsm_has_address_sanitizer
+						__asan_poison_memory_region(src_slot, sizeof(T));
+#endif
 					}
 				}
 			}
@@ -1077,12 +1069,6 @@ void _swiss_table_move(
 		{
 			_swiss_table_ctrl_init(dst_ctrl, capacity);
 		}
-
-#if vsm_has_address_sanitizer
-		__asan_unpoison_memory_region(
-			src_data,
-			_swiss_table_storage_size(capacity, sizeof(T)));
-#endif
 	}
 	else
 	{
@@ -1103,10 +1089,109 @@ void _swiss_table_move_assign(
 	_swiss_table_move<T>(dst, src);
 }
 
+vsm_no_sanitize_address
+inline void _swiss_table_ctrl_swap(
+	_swiss_table_ctrl* const lhs,
+	_swiss_table_ctrl* const rhs,
+	size_t const capacity) noexcept
+{
+	size_t const ctrl_size = _swiss_table_ctrl_size(capacity);
+
+	for (size_t i = 0; i < ctrl_size; ++i)
+	{
+		_swiss_table_ctrl const lhs_ctrl = lhs[i];
+
+		lhs[i] = rhs[i];
+		rhs[i] = lhs_ctrl;
+	}
+}
+
+template<typename T>
+void _swiss_table_swap_local(_swiss_table& lhs, _swiss_table& rhs) noexcept
+{
+	size_t const capacity = lhs.m_capacity;
+	vsm_assert(capacity == rhs.m_capacity);
+
+	unsigned char* const lhs_data = lhs._get_storage();
+	unsigned char* const rhs_data = rhs._get_storage();
+
+	_swiss_table_ctrl* const lhs_ctrl = _swiss_table_ctrl_ptr(lhs_data, capacity, sizeof(T));
+	_swiss_table_ctrl* const rhs_ctrl = _swiss_table_ctrl_ptr(rhs_data, capacity, sizeof(T));
+
+	for (size_t i = 0; i < capacity; ++i)
+	{
+		bool const lhs_full = _swiss_table_ctrl_get(lhs_ctrl, i) >= _swiss_table_ctrl::zero;
+		bool const rhs_full = _swiss_table_ctrl_get(rhs_ctrl, i) >= _swiss_table_ctrl::zero;
+
+		T* const lhs_slot = reinterpret_cast<T*>(lhs_data + i * sizeof(T));
+		T* const rhs_slot = reinterpret_cast<T*>(rhs_data + i * sizeof(T));
+
+		if (lhs_full && rhs_full)
+		{
+			vsm::swap(*reinterpret_cast<T*>(lhs_slot), *reinterpret_cast<T*>(rhs_slot));
+		}
+		else if (lhs_full || rhs_full)
+		{
+			T* const src_slot = lhs_full ? lhs_slot : rhs_slot;
+			T* const dst_slot = lhs_full ? rhs_slot : lhs_slot;
+
+#if vsm_has_address_sanitizer
+			__asan_unpoison_memory_region(dst_slot, sizeof(T));
+#endif
+
+			vsm::relocate_at(src_slot, dst_slot);
+
+#if vsm_has_address_sanitizer
+			__asan_poison_memory_region(src_slot, sizeof(T));
+#endif
+		}
+	}
+
+	_swiss_table_ctrl_swap(lhs_ctrl, rhs_ctrl, capacity);
+	std::swap(static_cast<_swiss_table&>(lhs), static_cast<_swiss_table&>(rhs));
+}
+
 template<typename T, typename P, typename A>
 void _swiss_table_swap(
 	_swiss_table_with_allocator<P, A>& lhs,
-	_swiss_table_with_allocator<P, A>& rhs) noexcept;
+	_swiss_table_with_allocator<P, A>& rhs) noexcept
+{
+	vsm_assert(&lhs != &rhs);
+
+	{
+		using std::swap;
+		swap(lhs.m_policies, rhs.m_policies);
+		swap(lhs.m_allocator, rhs.m_allocator);
+	}
+
+	if (lhs.m_is_local && rhs.m_is_local)
+	{
+		_swiss_table_swap_local<T>(lhs, rhs);
+	}
+	else if (lhs.m_is_local || rhs.m_is_local)
+	{
+		_swiss_table_with_allocator<P, A>& small = lhs.m_is_local ? lhs : rhs;
+		_swiss_table_with_allocator<P, A>& large = lhs.m_is_local ? rhs : lhs;
+
+		_swiss_table const large_table = large;
+		unsigned char* const large_storage = large._get_storage_ptr();
+
+		_swiss_table_move<T>(large, small);
+
+		static_cast<_swiss_table&>(small) = large_table;
+		small._set_storage_ptr(large_storage);
+	}
+	else
+	{
+		unsigned char* const lhs_storage = lhs._get_storage_ptr();
+		unsigned char* const rhs_storage = rhs._get_storage_ptr();
+
+		std::swap(static_cast<_swiss_table&>(lhs), static_cast<_swiss_table&>(rhs));
+
+		lhs._set_storage_ptr(rhs_storage);
+		rhs._set_storage_ptr(lhs_storage);
+	}
+}
 
 
 struct _swiss_table_sentinel
@@ -1517,24 +1602,40 @@ class _swiss_table_impl<BaseFacade<_swiss_table_base_impl<T, K, P, A>>, Capacity
 public:
 	_swiss_table_impl()
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_storage();
+#endif
+
 		_initialize();
 	}
 
 	explicit _swiss_table_impl(any_cvref_of<P> auto&& policies)
 		: base(vsm_forward(policies), _swiss_table_placeholder_t())
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_storage();
+#endif
+
 		_initialize();
 	}
 
 	explicit _swiss_table_impl(any_cvref_of<A> auto&& allocator)
 		: base(_swiss_table_placeholder_t(), vsm_forward(allocator))
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_storage();
+#endif
+
 		_initialize();
 	}
 
 	explicit _swiss_table_impl(any_cvref_of<P> auto&& policies, any_cvref_of<A> auto&& allocator)
 		: base(vsm_forward(policies), vsm_forward(allocator))
 	{
+#if vsm_has_address_sanitizer
+		_poison_local_storage();
+#endif
+
 		_initialize();
 	}
 
@@ -1545,6 +1646,10 @@ public:
 		static_assert(is_nothrow_relocatable_v<T>);
 		static_assert(std::is_nothrow_copy_constructible_v<P>);
 		static_assert(std::is_nothrow_copy_constructible_v<A>);
+
+#if vsm_has_address_sanitizer
+		_poison_local_storage();
+#endif
 
 		_swiss_table_move<T>(*this, other);
 		other._initialize();
@@ -1569,6 +1674,10 @@ public:
 	~_swiss_table_impl()
 	{
 		_swiss_table_destroy<T>(*this);
+
+#if vsm_has_address_sanitizer
+		_unpoison_local_storage();
+#endif
 	}
 
 
@@ -1577,19 +1686,45 @@ public:
 	void swap(_swiss_table_impl& other) noexcept
 		requires allocators::is_propagatable_v<A>
 	{
+		static_assert(is_nothrow_relocatable_v<T>);
 		static_assert(std::is_nothrow_swappable_v<P>);
 		static_assert(std::is_nothrow_swappable_v<A>);
 
-		_swiss_table_swap<T, Capacity != 0>(*this, other);
+		if (vsm_likely(this != &other))
+		{
+			_swiss_table_swap<T>(*this, other);
+		}
 	}
 
 private:
+	static constexpr size_t small_capacity = Capacity == 0
+		? 0
+		: _swiss_table_min_capacity_for(Capacity);
+
+#if vsm_has_address_sanitizer
+	void _poison_local_storage() noexcept
+	{
+		if constexpr (small_capacity != 0)
+		{
+			__asan_poison_memory_region(
+				this->_get_storage(),
+				_swiss_table_storage_size(small_capacity, sizeof(T)));
+		}
+	}
+
+	void _unpoison_local_storage() noexcept
+	{
+		if constexpr (small_capacity != 0)
+		{
+			__asan_unpoison_memory_region(
+				this->_get_storage(),
+				_swiss_table_storage_size(small_capacity, sizeof(T)));
+		}
+	}
+#endif
+
 	void vsm_always_inline _initialize() noexcept
 	{
-		static constexpr size_t small_capacity = Capacity == 0
-			? 0
-			: _swiss_table_min_capacity_for(Capacity);
-
 		_swiss_table_initialize<sizeof(T)>(*this, small_capacity);
 	}
 };
