@@ -277,4 +277,19 @@ TEST_CASE("avl_tree can be moved and swapped", "[intrusive][avl_tree]")
 	check_tree_move_and_swap<tree_type>();
 }
 
+TEST_CASE("avl_tree::lower_bound and upper_bound", "[intrusive][avl_tree]")
+{
+	check_tree_bounds<tree_type>();
+}
+
+TEST_CASE("avl_tree::make_iterator", "[intrusive][avl_tree]")
+{
+	check_tree_make_iterator<tree_type>();
+}
+
+TEST_CASE("avl_tree::replace", "[intrusive][avl_tree]")
+{
+	check_tree_replace<tree_type>();
+}
+
 } // namespace

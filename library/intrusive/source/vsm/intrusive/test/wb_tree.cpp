@@ -333,4 +333,19 @@ TEST_CASE("wb_tree can be moved and swapped", "[intrusive][wb_tree]")
 	check_tree_move_and_swap<tree_type>();
 }
 
+TEST_CASE("wb_tree::lower_bound and upper_bound", "[intrusive][wb_tree]")
+{
+	check_tree_bounds<tree_type>();
+}
+
+TEST_CASE("wb_tree::make_iterator", "[intrusive][wb_tree]")
+{
+	check_tree_make_iterator<tree_type>();
+}
+
+TEST_CASE("wb_tree::replace", "[intrusive][wb_tree]")
+{
+	check_tree_replace<tree_type>();
+}
+
 } // namespace

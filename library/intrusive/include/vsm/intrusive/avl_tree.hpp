@@ -55,11 +55,6 @@ struct _avl
 		{
 		}
 
-		explicit iterator(T* const element)
-			: m_children(detail::linker::get_hook<hook, Tag>(element)->children)
-		{
-		}
-
 		template<cv_convertible_to<T> U>
 		iterator(iterator<U, Tag> const& other)
 			: m_children(other.m_children)
@@ -162,7 +157,7 @@ struct _avl
 		ptr<ptr<hook> const> parent;
 	};
 
-	[[nodiscard]] ptr<hook> const* lower_bound(ptr<ptr<hook> const> parent_and_side) const;
+	[[nodiscard]] static ptr<hook>* bound(find_result const& r, bool upper);
 	void insert(hook* node, ptr<ptr<hook>> parent_and_side);
 	void erase(hook* node);
 	void replace(hook* existing_node, hook* new_node);
@@ -286,11 +281,11 @@ public:
 		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
 	{
 		static_assert(detail::check<element_type, tag_type, hook>);
-		hook const* const hook = _find(key).node;
+		hook* const node = _find(key).node;
 
-		return hook == nullptr
+		return node == nullptr
 			? end()
-			: const_iterator(hook->children);
+			: const_iterator(node->children);
 	}
 
 	/// @brief Access element by key.
@@ -324,26 +319,48 @@ public:
 	}
 
 
-	[[nodiscard]] iterator lower_bound(key_type const& key)
-	{
-		return iterator(const_cast<ptr<hook>*>(_lower_bound(key)));
-	}
-
-	[[nodiscard]] const_iterator lower_bound(key_type const& key) const
-	{
-		return const_iterator(_lower_bound(key));
-	}
-
+	/// @brief Find the first element whose key is not less than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
 	template<typename Key = key_type>
-	[[nodiscard]] iterator equivalent_lower_bound(Key const& key)
+	[[nodiscard]] iterator lower_bound(Key const& key)
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
 	{
-		return iterator(const_cast<ptr<hook>*>(_lower_bound(key)));
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return iterator(_avl::bound(_find(key), false));
 	}
 
+	/// @brief Find the first element whose key is not less than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
 	template<typename Key = key_type>
-	[[nodiscard]] const_iterator equivalent_lower_bound(Key const& key) const
+	[[nodiscard]] const_iterator lower_bound(Key const& key) const
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
 	{
-		return const_iterator(_lower_bound(key));
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return const_iterator(_avl::bound(_find(key), false));
+	}
+
+	/// @brief Find the first element whose key is greater than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
+	template<typename Key = key_type>
+	[[nodiscard]] iterator upper_bound(Key const& key)
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return iterator(_avl::bound(_find(key), true));
+	}
+
+	/// @brief Find the first element whose key is greater than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
+	template<typename Key = key_type>
+	[[nodiscard]] const_iterator upper_bound(Key const& key) const
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return const_iterator(_avl::bound(_find(key), true));
 	}
 
 
@@ -398,7 +415,7 @@ public:
 
 		_avl::replace(
 			get_hook(std::addressof(existing_element)),
-			get_hook(std::addressof(new_element)));
+			detail::linker::construct<hook, tag_type>(std::addressof(new_element)));
 	}
 
 	/// @brief Replace an element with a new equivalent element.
@@ -413,12 +430,12 @@ public:
 
 		vsm_assert(position != end());
 		vsm_assert(
-			vsm_as_const(m_key_selector)(position) ==
+			vsm_as_const(m_key_selector)(*position) ==
 			vsm_as_const(m_key_selector)(new_element));
 
 		_avl::replace(
 			reinterpret_cast<hook*>(_avl::get_iterator_ptr(position)),
-			get_hook(std::addressof(new_element)));
+			detail::linker::construct<hook, tag_type>(std::addressof(new_element)));
 	}
 
 	/// @brief Remove all elements from the tree.
@@ -438,7 +455,7 @@ public:
 	[[nodiscard]] iterator make_iterator(element_type& element)
 	{
 		static_assert(detail::check<element_type, tag_type, hook>);
-		return iterator(get_hook(std::addressof(element)));
+		return iterator(get_hook(std::addressof(element))->children);
 	}
 
 	/// @brief Create an iterator referring to an element.
@@ -447,7 +464,7 @@ public:
 	[[nodiscard]] const_iterator make_iterator(element_type const& element) const
 	{
 		static_assert(detail::check<element_type, tag_type, hook>);
-		return const_iterator(get_hook(std::addressof(element)));
+		return const_iterator(const_cast<hook*>(get_hook(std::addressof(element)))->children);
 	}
 
 
@@ -489,16 +506,6 @@ private:
 	[[nodiscard]] static auto* get_elem(auto* const hook)
 	{
 		return detail::linker::get_elem<element_type, tag_type>(hook);
-	}
-
-	template<typename Key>
-	[[nodiscard]] ptr<hook> const* _lower_bound(Key const& key) const
-	{
-		auto const r = _find(key);
-
-		return r.node != nullptr
-			? r.node->children
-			: _avl::lower_bound(r.parent);
 	}
 
 	template<typename Key>

@@ -6,6 +6,7 @@
 
 #include <ranges>
 #include <type_traits>
+#include <vector>
 
 using namespace vsm;
 using namespace vsm::intrusive;
@@ -26,6 +27,25 @@ static bool check_values(list_type const& list, std::initializer_list<int> const
 	return std::ranges::equal(
 		list | std::views::transform([](element const& e) { return e.value; }),
 		values);
+}
+
+// Checks the size and the order of the elements in both directions.
+static void require_values(list_type const& list, std::vector<int> const& values)
+{
+	REQUIRE(list.size() == values.size());
+	REQUIRE(list.empty() == values.empty());
+	REQUIRE(std::ranges::equal(test::values(list), values));
+	REQUIRE(std::ranges::equal(test::values(list) | std::views::reverse, values | std::views::reverse));
+}
+
+static list_type make_list(elements& e, std::vector<int> const& values)
+{
+	list_type list;
+	for (int const value : values)
+	{
+		list.push_back(e(value));
+	}
+	return list;
 }
 
 TEST_CASE("list::push_back", "[intrusive][list]")
@@ -164,7 +184,7 @@ TEST_CASE("list::remove" "[intrusive][list]")
 	{
 		element& new_element = e(i);
 		list.push_back(new_element);
-		elements[i] = &new_element;
+		elements[static_cast<size_t>(i)] = &new_element;
 	}
 
 	int const remove = GENERATE(0, 2, 4);
@@ -226,6 +246,164 @@ TEST_CASE("list element with private link", "[intrusive][list]")
 	private_element e;
 	vsm::intrusive::list<private_element> list;
 	list.push_back(e);
+}
+
+TEST_CASE("list can be move assigned", "[intrusive][list]")
+{
+	elements e;
+
+	std::vector<int> const target_values = GENERATE(std::vector<int>{}, std::vector<int>{ 10, 11 });
+	std::vector<int> const source_values = GENERATE(std::vector<int>{}, std::vector<int>{ 1 }, std::vector<int>{ 1, 2, 3 });
+	CAPTURE(target_values, source_values);
+
+	list_type target = make_list(e, target_values);
+	list_type source = make_list(e, source_values);
+
+	target = vsm_move(source);
+	require_values(target, source_values);
+	require_values(source, {});
+
+	// Both lists remain usable.
+	target.push_back(e(4));
+	source.push_back(e(5));
+
+	std::vector<int> expected = source_values;
+	expected.push_back(4);
+	require_values(target, expected);
+	require_values(source, { 5 });
+}
+
+TEST_CASE("list::splice_front and splice_back", "[intrusive][list]")
+{
+	elements e;
+
+	std::vector<int> const values = GENERATE(std::vector<int>{}, std::vector<int>{ 1 }, std::vector<int>{ 1, 2 });
+	std::vector<int> const other_values = GENERATE(std::vector<int>{}, std::vector<int>{ 10 }, std::vector<int>{ 10, 11, 12 });
+	bool const front = GENERATE(false, true);
+	CAPTURE(values, other_values, front);
+
+	list_type list = make_list(e, values);
+	list_type other = make_list(e, other_values);
+
+	std::vector<int> expected;
+	if (front)
+	{
+		list.splice_front(vsm_move(other));
+		expected = other_values;
+		expected.insert(expected.end(), values.begin(), values.end());
+	}
+	else
+	{
+		list.splice_back(vsm_move(other));
+		expected = values;
+		expected.insert(expected.end(), other_values.begin(), other_values.end());
+	}
+
+	require_values(list, expected);
+	require_values(other, {});
+
+	// Both lists remain usable.
+	list.push_front(e(0));
+	list.push_back(e(100));
+	other.push_back(e(50));
+
+	expected.insert(expected.begin(), 0);
+	expected.push_back(100);
+	require_values(list, expected);
+	require_values(other, { 50 });
+}
+
+TEST_CASE("list::make_iterator", "[intrusive][list]")
+{
+	elements e;
+	std::vector<element*> elements;
+
+	list_type list;
+	for (int i = 0; i < 5; ++i)
+	{
+		elements.push_back(&e(i));
+		list.push_back(*elements.back());
+	}
+
+	list_type const& const_list = list;
+
+	for (int i = 0; i < 5; ++i)
+	{
+		CAPTURE(i);
+
+		auto const it = list.make_iterator(*elements[static_cast<size_t>(i)]);
+		REQUIRE(&*it == elements[static_cast<size_t>(i)]);
+		REQUIRE(std::distance(it, list.end()) == 5 - i);
+
+		auto const const_it = const_list.make_iterator(*elements[static_cast<size_t>(i)]);
+		REQUIRE(&*const_it == elements[static_cast<size_t>(i)]);
+		REQUIRE(std::distance(const_it, const_list.end()) == 5 - i);
+	}
+}
+
+TEST_CASE("list::splice_before and splice_after", "[intrusive][list]")
+{
+	elements e;
+
+	std::vector<int> const values = { 1, 2, 3 };
+	std::vector<int> const other_values = GENERATE(std::vector<int>{}, std::vector<int>{ 10 }, std::vector<int>{ 10, 11 });
+
+	// The index in values at which the other values are spliced in.
+	int const index = GENERATE(0, 1, 2, 3);
+	bool const after = GENERATE(false, true);
+	bool const by_iterator = GENERATE(false, true);
+	CAPTURE(other_values, index, after, by_iterator);
+
+	list_type list = make_list(e, values);
+	list_type other = make_list(e, other_values);
+
+	if (after)
+	{
+		// Splice after the element before index, or before_begin.
+		if (by_iterator)
+		{
+			list.splice_after(std::next(list.before_begin(), index), vsm_move(other));
+		}
+		else if (index != 0)
+		{
+			list.splice_after(*std::next(list.begin(), index - 1), vsm_move(other));
+		}
+		else
+		{
+			return;
+		}
+	}
+	else
+	{
+		// Splice before the element at index, or end.
+		if (by_iterator)
+		{
+			list.splice_before(std::next(list.begin(), index), vsm_move(other));
+		}
+		else if (index != 3)
+		{
+			list.splice_before(*std::next(list.begin(), index), vsm_move(other));
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	std::vector<int> expected(values.begin(), values.begin() + index);
+	expected.insert(expected.end(), other_values.begin(), other_values.end());
+	expected.insert(expected.end(), values.begin() + index, values.end());
+
+	require_values(list, expected);
+	require_values(other, {});
+
+	// Both lists remain usable.
+	list.push_back(e(100));
+	other.push_back(e(50));
+
+	expected.push_back(100);
+	require_values(list, expected);
+	require_values(other, { 50 });
 }
 
 } // namespace

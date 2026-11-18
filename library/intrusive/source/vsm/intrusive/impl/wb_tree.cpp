@@ -152,6 +152,30 @@ size_t _wb::rank(hook const* node) const
 	return rank;
 }
 
+hook** _wb::bound(find_result const& r, bool const upper)
+{
+	// The node's key is equal to the key: the node is the lower bound, and its successor the upper.
+	if (r.node != nullptr)
+	{
+		return upper
+			? iterator_advance(r.node->children, 0)
+			: r.node->children;
+	}
+
+	hook** const parent = const_cast<hook**>(r.parent.ptr());
+	vsm_assert(parent[r.parent.tag()] == nullptr);
+
+	// The key would be inserted as the left child of parent, so parent is the bound.
+	if (r.parent.tag() == 0)
+	{
+		return parent;
+	}
+
+	// The key would be inserted as the right child of parent, so the bound is the successor of
+	// parent.
+	return iterator_advance(parent, 0);
+}
+
 void _wb::insert(hook* const node, ptr<hook*> const parent_and_side)
 {
 	vsm_assert(parent_and_side[parent_and_side.tag()] == nullptr);
@@ -242,6 +266,23 @@ void _wb::erase(hook* const node)
 	}
 
 	rebalance(&m_root, balance_node, balance_l, false);
+}
+
+void _wb::replace(hook* const existing_node, hook* const new_node)
+{
+	hook const node = *existing_node;
+	*new_node = node;
+
+	for (hook* const child : node.children)
+	{
+		if (child != nullptr)
+		{
+			child->parent = new_node->children;
+		}
+	}
+
+	hook** const parent = node.parent;
+	parent[parent[0] != existing_node] = new_node;
 }
 
 void _wb::clear()

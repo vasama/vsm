@@ -4,6 +4,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <optional>
 #include <random>
 #include <type_traits>
 
@@ -147,6 +148,105 @@ TEST_CASE("heap mass test", "[intrusive][heap]")
 	}
 
 	CHECK(heap.empty());
+}
+
+using heap_type = max_heap<element, key_selector>;
+
+// Checks that a heap holds the elements with values [base, base + count), then that it remains
+// usable: removes the root, pops the rest in order, and pushes new elements, which are left in
+// the heap to be destroyed with it.
+static void require_heap_usable(
+	heap_type& heap,
+	elements& e,
+	int const base,
+	int const count,
+	int const new_base)
+{
+	REQUIRE(heap.size() == static_cast<size_t>(count));
+	REQUIRE(heap.empty() == (count == 0));
+
+	if (count != 0)
+	{
+		REQUIRE(heap.peek().value == base + count - 1);
+		heap.remove(heap.peek());
+
+		for (int i = count - 2; i >= 0; --i)
+		{
+			REQUIRE(heap.pop().value == base + i);
+		}
+	}
+	REQUIRE(heap.empty());
+
+	for (int i = 0; i < 5; ++i)
+	{
+		heap.push(e(new_base + i));
+	}
+	REQUIRE(heap.size() == 5);
+	REQUIRE(heap.peek().value == new_base + 4);
+}
+
+TEST_CASE("heap can be moved and swapped", "[intrusive][heap]")
+{
+	enum class how { move_constructed, move_assigned, move_assigned_over_non_empty, swapped };
+
+	how const h = GENERATE(
+		how::move_constructed,
+		how::move_assigned,
+		how::move_assigned_over_non_empty,
+		how::swapped);
+
+	int const count = GENERATE(0, 1, 2, 10);
+	CAPTURE(h, count);
+
+	// Declared before the heaps, which are destroyed while they still hold elements.
+	elements e;
+
+	auto const fill = [&](heap_type& heap, int const base, int const n)
+	{
+		for (int i = 0; i < n; ++i)
+		{
+			heap.push(e(base + i));
+		}
+	};
+
+	heap_type source;
+	fill(source, 0, count);
+
+	std::optional<heap_type> target;
+	switch (h)
+	{
+	case how::move_constructed:
+		target.emplace(vsm_move(source));
+		break;
+
+	case how::move_assigned:
+		target.emplace();
+		*target = vsm_move(source);
+		break;
+
+	case how::move_assigned_over_non_empty:
+		target.emplace();
+		fill(*target, 100, 3);
+		*target = vsm_move(source);
+		break;
+
+	case how::swapped:
+		target.emplace();
+		fill(*target, 100, 3);
+		swap(*target, source);
+		break;
+	}
+
+	require_heap_usable(*target, e, 0, count, 200);
+
+	if (h == how::swapped)
+	{
+		require_heap_usable(source, e, 100, 3, 300);
+	}
+	else
+	{
+		require_heap_usable(source, e, 0, 0, 300);
+	}
 }
 
 } // namespace

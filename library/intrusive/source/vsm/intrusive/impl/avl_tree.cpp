@@ -125,21 +125,28 @@ static void rebalance(ptr<hook>* const root, ptr<hook>* node, bool l, bool const
 }
 
 
-ptr<hook> const* _avl::lower_bound(ptr<ptr<hook> const> const parent_and_side) const
+ptr<hook>* _avl::bound(find_result const& r, bool const upper)
 {
-	ptr<hook> const* const parent = parent_and_side.ptr();
-	vsm_assert(parent[parent_and_side.tag()] == nullptr);
+	// The node's key is equal to the key: the node is the lower bound, and its successor the upper.
+	if (r.node != nullptr)
+	{
+		return upper
+			? iterator_advance(r.node->children, 0)
+			: r.node->children;
+	}
 
-	if (parent_and_side.tag() == 0)
+	ptr<hook>* const parent = const_cast<ptr<hook>*>(r.parent.ptr());
+	vsm_assert(parent[r.parent.tag()] == nullptr);
+
+	// The key would be inserted as the left child of parent, so parent is the bound.
+	if (r.parent.tag() == 0)
 	{
 		return parent;
 	}
 
-	hook* const sibling = parent[!parent_and_side.tag()].ptr();
-
-	return sibling == nullptr
-		? parent
-		: leftmost(sibling, 0)->children;
+	// The key would be inserted as the right child of parent, so the bound is the successor of
+	// parent.
+	return iterator_advance(parent, 0);
 }
 
 void _avl::insert(hook* const node, ptr<ptr<hook>> const parent_and_side)
@@ -234,8 +241,13 @@ void _avl::replace(hook* const existing_node, hook* const new_node)
 	hook const node = *existing_node;
 	*new_node = node;
 
-	node.children[0]->parent = new_node->children;
-	node.children[1]->parent = new_node->children;
+	for (ptr<hook> const child : node.children)
+	{
+		if (child != nullptr)
+		{
+			child->parent = new_node->children;
+		}
+	}
 	node.parent[node.parent->ptr() != existing_node].set_ptr(new_node);
 }
 

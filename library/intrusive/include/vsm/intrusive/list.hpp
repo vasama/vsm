@@ -44,12 +44,6 @@ struct _list
 
 		iterator() = default;
 
-		explicit iterator(T& node)
-			: m_hook(detail::linker::get_hook<hook, Tag>(std::addressof(node)))
-		{
-			static_assert(detail::check<T, T, hook>);
-		}
-
 		explicit iterator(hook* const node)
 			: m_hook(node)
 		{
@@ -251,7 +245,7 @@ public:
 			/* before: */ false);
 	}
 
-	/// @brief Splice the specified list at the end of this list.
+	/// @brief Splice the specified list at the beginning of this list.
 	/// @param list Other list to be spliced in.
 	/// @pre @p list is not the same object as this.
 	void splice_front(list<T>&& list)
@@ -272,7 +266,7 @@ public:
 			/* before: */ true);
 	}
 
-	/// @brief Splice the specified list at the beginning of this list.
+	/// @brief Splice the specified list at the end of this list.
 	/// @param list Other list to be spliced in.
 	/// @pre @p list is not the same object as this.
 	void splice_back(list<T>&& list)
@@ -304,8 +298,27 @@ public:
 			/* before: */ true);
 	}
 
-	void splice_before(element_type& existing, list<T>&& list);
-	void splice_before(iterator existing, list<T>&& list);
+	/// @brief Splice the specified list before an element.
+	/// @param existing Existing element positioned after the spliced elements.
+	/// @param list Other list to be spliced in.
+	/// @pre @p existing is part of this list.
+	/// @pre @p list is not the same object as this.
+	void splice_before(element_type& existing, list<T>&& list)
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		_list::splice(list, get_hook(std::addressof(existing)));
+	}
+
+	/// @brief Splice the specified list before an iterator position.
+	/// @param existing Position after the spliced elements. May be end.
+	/// @param list Other list to be spliced in.
+	/// @pre @p existing is an iterator into this list.
+	/// @pre @p list is not the same object as this.
+	void splice_before(iterator const existing, list<T>&& list)
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		_list::splice(list, existing.m_hook);
+	}
 
 	/// @brief Insert an element after another element.
 	/// @param existing Existing element positioned before the new element.
@@ -330,8 +343,27 @@ public:
 			/* before: */ false);
 	}
 
-	void splice_after(element_type& existing, list<T>&& list);
-	void splice_after(iterator existing, list<T>&& list);
+	/// @brief Splice the specified list after an element.
+	/// @param existing Existing element positioned before the spliced elements.
+	/// @param list Other list to be spliced in.
+	/// @pre @p existing is part of this list.
+	/// @pre @p list is not the same object as this.
+	void splice_after(element_type& existing, list<T>&& list)
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		_list::splice(list, get_hook(std::addressof(existing))->siblings[0]);
+	}
+
+	/// @brief Splice the specified list after an iterator position.
+	/// @param existing Position before the spliced elements. May be before_begin.
+	/// @param list Other list to be spliced in.
+	/// @pre @p existing is an iterator into this list.
+	/// @pre @p list is not the same object as this.
+	void splice_after(iterator const existing, list<T>&& list)
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		_list::splice(list, existing.m_hook->siblings[0]);
+	}
 
 	[[nodiscard]] element_type& pop_front()
 	{
@@ -360,8 +392,6 @@ public:
 		_list::remove(get_hook(std::addressof(element)));
 	}
 
-	list<T> remove_list(element_type& begin, element_type& end);
-
 
 	void clear()
 	{
@@ -387,7 +417,7 @@ public:
 	[[nodiscard]] const_iterator make_iterator(element_type const& element) const
 	{
 		static_assert(detail::check<element_type, tag_type, hook>);
-		return const_iterator(get_hook(std::addressof(element)));
+		return const_iterator(const_cast<hook*>(get_hook(std::addressof(element))));
 	}
 
 

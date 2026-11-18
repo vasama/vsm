@@ -157,8 +157,10 @@ struct _wb
 	[[nodiscard]] hook* select(size_t rank) const;
 	[[nodiscard]] size_t rank(hook const* node) const;
 
+	[[nodiscard]] static hook** bound(find_result const& r, bool upper);
 	void insert(hook* node, ptr<hook*> parent_and_side);
 	void erase(hook* node);
+	void replace(hook* existing_node, hook* new_node);
 	void clear();
 	_list::hook* flatten();
 
@@ -331,7 +333,7 @@ public:
 		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
 	{
 		static_assert(detail::check<element_type, tag_type, hook>);
-		hook const* const node = _find(key).node;
+		hook* const node = _find(key).node;
 
 		return node == nullptr
 			? end()
@@ -369,6 +371,51 @@ public:
 	}
 
 
+	/// @brief Find the first element whose key is not less than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
+	template<typename Key = key_type>
+	[[nodiscard]] iterator lower_bound(Key const& key)
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return iterator(_wb::bound(_find(key), false));
+	}
+
+	/// @brief Find the first element whose key is not less than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
+	template<typename Key = key_type>
+	[[nodiscard]] const_iterator lower_bound(Key const& key) const
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return const_iterator(_wb::bound(_find(key), false));
+	}
+
+	/// @brief Find the first element whose key is greater than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
+	template<typename Key = key_type>
+	[[nodiscard]] iterator upper_bound(Key const& key)
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return iterator(_wb::bound(_find(key), true));
+	}
+
+	/// @brief Find the first element whose key is greater than the specified key.
+	/// @param key Lookup key.
+	/// @return Iterator to the element or end.
+	template<typename Key = key_type>
+	[[nodiscard]] const_iterator upper_bound(Key const& key) const
+		requires (requires (key_type const& tree_key) { m_comparator(key, tree_key); })
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+		return const_iterator(_wb::bound(_find(key), true));
+	}
+
+
 	insert_result insert(element_type& element)
 	{
 		auto const r = _find(m_key_selector(element));
@@ -395,6 +442,45 @@ public:
 		_wb::erase(reinterpret_cast<hook*>(get_iterator_ptr(position)));
 	}
 
+	/// @brief Replace an element with a new equivalent element.
+	/// @param existing_element The element to be removed.
+	/// @param new_element The element to be inserted.
+	/// @pre @p existing_element is part of this tree.
+	/// @pre @p new_element is not part of any intrusive container.
+	/// @pre The selected keys of @p existing_element and @p new_element are equivalent.
+	void replace(element_type& existing_element, element_type& new_element)
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+
+		vsm_assert(
+			vsm_as_const(m_key_selector)(existing_element) ==
+			vsm_as_const(m_key_selector)(new_element));
+
+		_wb::replace(
+			get_hook(std::addressof(existing_element)),
+			detail::linker::construct<hook, tag_type>(std::addressof(new_element)));
+	}
+
+	/// @brief Replace an element with a new equivalent element.
+	/// @param position The position of the element to be removed.
+	/// @param new_element The element to be inserted.
+	/// @pre @p position is an iterator referring to an element in this tree.
+	/// @pre @p new_element is not part of any intrusive container.
+	/// @pre The selected keys of @p position and @p new_element are equivalent.
+	void replace(const_iterator const position, element_type& new_element)
+	{
+		static_assert(detail::check<element_type, tag_type, hook>);
+
+		vsm_assert(position != end());
+		vsm_assert(
+			vsm_as_const(m_key_selector)(*position) ==
+			vsm_as_const(m_key_selector)(new_element));
+
+		_wb::replace(
+			reinterpret_cast<hook*>(get_iterator_ptr(position)),
+			detail::linker::construct<hook, tag_type>(std::addressof(new_element)));
+	}
+
 	using _wb::clear;
 
 	[[nodiscard]] list<T> flatten()
@@ -407,12 +493,12 @@ public:
 
 	[[nodiscard]] iterator make_iterator(element_type& element)
 	{
-		return iterator(get_hook(std::addressof(element)));
+		return iterator(get_hook(std::addressof(element))->children);
 	}
 
 	[[nodiscard]] const_iterator make_iterator(element_type const& element) const
 	{
-		return const_iterator(get_hook(std::addressof(element)));
+		return const_iterator(const_cast<hook*>(get_hook(std::addressof(element)))->children);
 	}
 
 

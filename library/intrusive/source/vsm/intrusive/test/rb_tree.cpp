@@ -299,4 +299,19 @@ TEST_CASE("rb_tree can be moved and swapped", "[intrusive][rb_tree]")
 	check_tree_move_and_swap<tree_type>();
 }
 
+TEST_CASE("rb_tree::lower_bound and upper_bound", "[intrusive][rb_tree]")
+{
+	check_tree_bounds<tree_type>();
+}
+
+TEST_CASE("rb_tree::make_iterator", "[intrusive][rb_tree]")
+{
+	check_tree_make_iterator<tree_type>();
+}
+
+TEST_CASE("rb_tree::replace", "[intrusive][rb_tree]")
+{
+	check_tree_replace<tree_type>();
+}
+
 } // namespace
