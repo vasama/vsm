@@ -128,6 +128,7 @@ struct _avl
 	{
 		other.m_root = nullptr;
 		other.m_size = 0;
+		relink_root();
 	}
 
 	_avl& operator=(_avl&& other) & noexcept
@@ -141,6 +142,7 @@ struct _avl
 		m_size = other.m_size;
 		other.m_root = nullptr;
 		other.m_size = 0;
+		relink_root();
 
 		return *this;
 	}
@@ -172,6 +174,16 @@ struct _avl
 		using std::swap;
 		swap(lhs.m_root, rhs.m_root);
 		swap(lhs.m_size, rhs.m_size);
+		lhs.relink_root();
+		rhs.relink_root();
+	}
+
+	void relink_root() noexcept
+	{
+		if (m_root != nullptr)
+		{
+			m_root.ptr()->parent = &m_root;
+		}
 	}
 
 
@@ -234,6 +246,7 @@ public:
 	{
 	}
 
+	avl_tree(avl_tree&&) = default;
 	avl_tree& operator=(avl_tree&&) & = default;
 
 

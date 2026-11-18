@@ -5,6 +5,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <ranges>
+#include <type_traits>
 
 using namespace vsm;
 using namespace vsm::intrusive;
@@ -17,6 +18,8 @@ using list_type = vsm::intrusive::list<element>;
 static_assert(std::bidirectional_iterator<list_type::iterator>);
 static_assert(std::bidirectional_iterator<list_type::const_iterator>);
 static_assert(std::ranges::bidirectional_range<list_type>);
+static_assert(std::is_nothrow_move_constructible_v<list_type>);
+static_assert(std::is_nothrow_move_assignable_v<list_type>);
 
 static bool check_values(list_type const& list, std::initializer_list<int> const values)
 {
@@ -123,6 +126,32 @@ TEST_CASE("list iteration.", "[intrusive][list]")
 	}
 
 	CHECK(beg == end);
+}
+
+TEST_CASE("list can be move constructed", "[intrusive][list]")
+{
+	elements e;
+
+	list_type empty;
+	list_type moved_empty(vsm_move(empty));
+	CHECK(moved_empty.empty());
+	CHECK(empty.empty());
+
+	list_type source;
+	source.push_back(e(1));
+	source.push_back(e(2));
+	source.push_back(e(3));
+
+	list_type list(vsm_move(source));
+	CHECK(check_values(list, { 1, 2, 3 }));
+	CHECK(list.size() == 3);
+	CHECK(source.empty());
+
+	// Both lists remain usable.
+	list.push_back(e(4));
+	source.push_back(e(5));
+	CHECK(check_values(list, { 1, 2, 3, 4 }));
+	CHECK(check_values(source, { 5 }));
 }
 
 TEST_CASE("list::remove" "[intrusive][list]")

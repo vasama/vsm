@@ -12,14 +12,23 @@ static_assert(std::is_standard_layout_v<hook>);
 
 void _list::adopt(hook* const head, size_t const size)
 {
-	hook* const tail = m_root.siblings[1];
-	vsm_assert(tail->siblings[0] == head);
+	vsm_assert((head == nullptr) == (size == 0));
 
-	m_root.siblings[0] = head;
-	head->siblings[1] = &m_root;
+	if (head != nullptr)
+	{
+		hook* const tail = head->siblings[1];
+		vsm_assert(tail->siblings[0] == head);
 
-	m_root.siblings[1] = tail;
-	tail->siblings[0] = &m_root;
+		m_root.siblings[0] = head;
+		head->siblings[1] = &m_root;
+
+		m_root.siblings[1] = tail;
+		tail->siblings[0] = &m_root;
+	}
+	else
+	{
+		m_root.loop();
+	}
 
 	m_size = size;
 }

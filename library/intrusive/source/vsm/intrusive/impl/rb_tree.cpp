@@ -295,41 +295,43 @@ _list::hook* _rb::flatten()
 	m_root = nullptr;
 	m_size = 0;
 
-	auto const flatten_side = [](hook* node, bool const l) -> _list::hook*
+	// Rotate the tree right until the element at its root has no left child, which makes it the
+	// next element in order, and append that element to the list. This takes fewer rotations than
+	// there are elements. An appended element's left child is null and its right child has been
+	// read, so both are reused as its list links, which also resets any tags in the child pointers.
+	_list::hook* head = nullptr;
+	_list::hook* tail = nullptr;
+
+	for (hook* rest = root; rest != nullptr;)
 	{
-		bool const r = !l;
-
-		while (node->children[l] != nullptr)
+		if (hook* const left = rest->children[0])
 		{
-			// Rotate the whole left subtree right to left turning it into a list.
-
-			hook* const tail = node->children[l];
-			hook* head = tail;
-
-			while (head->children[r] != nullptr)
-			{
-				hook* const pivot = head->children[r];
-
-				pivot->children[l] = head;
-				head->children[r] = pivot;
-
-				head = pivot;
-			}
-
-			node->children[l] = head;
-			head->children[r] = node;
-
-			node = tail;
+			rest->children[0] = left->children[1];
+			left->children[1] = rest;
+			rest = left;
+			continue;
 		}
 
-		return start_lifetime_as<_list::hook>(node);
-	};
+		hook* const right = rest->children[1];
+		_list::hook* const node = start_lifetime_as<_list::hook>(rest);
 
-	_list::hook* const head = flatten_side(root, 0);
-	_list::hook* const tail = flatten_side(root, 1);
+		if (tail == nullptr)
+		{
+			head = node;
+		}
+		else
+		{
+			tail->siblings[0] = node;
+			node->siblings[1] = tail;
+		}
 
-	head->siblings[0] = tail;
-	tail->siblings[1] = head;
+		tail = node;
+		rest = right;
+	}
+
+	// Close the circular list.
+	head->siblings[1] = tail;
+	tail->siblings[0] = head;
 
 	return head;
 }
@@ -354,7 +356,7 @@ hook** _rb::iterator_advance(hook** const children, bool const l)
 	hook* node = reinterpret_cast<hook*>(children);
 
 	// Iterate through ancestors until the branch where the node is the left child.
-	while (node != *node->parent)
+	while (node != node->parent.ptr()[l])
 	{
 		node = reinterpret_cast<hook*>(node->parent.ptr());
 	}

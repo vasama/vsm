@@ -1,10 +1,12 @@
 #include <vsm/intrusive/wb_tree.hpp>
 
 #include <vsm/intrusive/test/elements.hpp>
+#include <vsm/intrusive/test/tree.hpp>
 
 #include <catch2/catch_all.hpp>
 
 #include <set>
+#include <type_traits>
 
 using namespace vsm;
 using namespace vsm::intrusive;
@@ -25,6 +27,8 @@ using tree_type = wb_tree<element, key_selector>;
 static_assert(std::bidirectional_iterator<tree_type::iterator>);
 static_assert(std::bidirectional_iterator<tree_type::const_iterator>);
 static_assert(std::ranges::bidirectional_range<tree_type>);
+static_assert(std::is_nothrow_move_constructible_v<tree_type>);
+static_assert(std::is_nothrow_move_assignable_v<tree_type>);
 
 
 struct two_trees
@@ -301,6 +305,32 @@ TEST_CASE("wb_tree iteration.", "[intrusive][wb_tree]")
 	}
 
 	REQUIRE(std::ranges::equal(std::views::iota(1, 100), values(tree)));
+	REQUIRE(std::ranges::equal(
+		std::views::iota(1, 100) | std::views::reverse,
+		values(tree) | std::views::reverse));
+
+	auto list = tree.flatten();
+	REQUIRE(tree.empty());
+	REQUIRE(tree.begin() == tree.end());
+	REQUIRE(list.size() == 99);
+	REQUIRE(std::ranges::equal(std::views::iota(1, 100), values(list)));
+	REQUIRE(std::ranges::equal(
+		std::views::iota(1, 100) | std::views::reverse,
+		values(list) | std::views::reverse));
+}
+
+TEST_CASE("wb_tree flatten of an empty tree", "[intrusive][wb_tree]")
+{
+	tree_type tree;
+	auto list = tree.flatten();
+	REQUIRE(list.empty());
+	REQUIRE(list.begin() == list.end());
+	REQUIRE(tree.empty());
+}
+
+TEST_CASE("wb_tree can be moved and swapped", "[intrusive][wb_tree]")
+{
+	check_tree_move_and_swap<tree_type>();
 }
 
 } // namespace

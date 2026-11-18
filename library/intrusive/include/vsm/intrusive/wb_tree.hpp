@@ -122,6 +122,7 @@ struct _wb
 		: m_root(other.m_root)
 	{
 		other.m_root = nullptr;
+		relink_root();
 	}
 
 	_wb& operator=(_wb&& other) & noexcept
@@ -133,6 +134,7 @@ struct _wb
 
 		m_root = other.m_root;
 		other.m_root = nullptr;
+		relink_root();
 
 		return *this;
 	}
@@ -164,7 +166,17 @@ struct _wb
 	{
 		using std::swap;
 		swap(lhs.m_root, rhs.m_root);
-	};
+		lhs.relink_root();
+		rhs.relink_root();
+	}
+
+	void relink_root() noexcept
+	{
+		if (m_root != nullptr)
+		{
+			m_root->parent = &m_root;
+		}
+	}
 
 
 	template<typename T, typename Tag>
@@ -227,6 +239,7 @@ public:
 	{
 	}
 
+	wb_tree(wb_tree&&) = default;
 	wb_tree& operator=(wb_tree&&) & = default;
 
 
@@ -427,6 +440,7 @@ public:
 	friend void swap(wb_tree& lhs, wb_tree& rhs) noexcept
 	{
 		using std::swap;
+		swap(static_cast<_wb&>(lhs), static_cast<_wb&>(rhs));
 		swap(lhs.m_key_selector, rhs.m_key_selector);
 		swap(lhs.m_comparator, rhs.m_comparator);
 	}

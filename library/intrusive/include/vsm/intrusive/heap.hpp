@@ -43,6 +43,7 @@ struct _heap
 	{
 		other.m_root = {};
 		other.m_size = {};
+		relink_root();
 	}
 
 	_heap& operator=(_heap&& other) & noexcept
@@ -56,8 +57,17 @@ struct _heap
 		m_size = other.m_size;
 		other.m_root = {};
 		other.m_size = {};
+		relink_root();
 
 		return *this;
+	}
+
+	void relink_root() noexcept
+	{
+		if (m_root != nullptr)
+		{
+			m_root->parent = &m_root;
+		}
 	}
 
 	~_heap()
@@ -116,6 +126,7 @@ public:
 	{
 	}
 
+	heap(heap&&) = default;
 	heap& operator=(heap&&) & = default;
 
 

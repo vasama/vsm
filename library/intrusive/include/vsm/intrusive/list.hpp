@@ -139,6 +139,9 @@ struct _list
 		if (other.m_size != 0)
 		{
 			m_root = other.m_root;
+
+			m_root.siblings[0]->siblings[1] = &m_root;
+			m_root.siblings[1]->siblings[0] = &m_root;
 		}
 		else
 		{
@@ -182,6 +185,7 @@ public:
 
 	using _list::_list;
 
+	list(list&&) = default;
 	list& operator=(list&&) & = default;
 
 

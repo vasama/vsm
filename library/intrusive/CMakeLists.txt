@@ -36,6 +36,7 @@ vsm_add_library(
 
 	TEST_SOURCES
 		source/vsm/intrusive/test/elements.hpp
+		source/vsm/intrusive/test/tree.hpp
 
 		source/vsm/intrusive/test/avl_tree.cpp
 		source/vsm/intrusive/test/forward_list.cpp

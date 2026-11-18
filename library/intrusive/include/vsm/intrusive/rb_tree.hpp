@@ -122,6 +122,7 @@ struct _rb
 	{
 		other.m_root = nullptr;
 		other.m_size = 0;
+		relink_root();
 	}
 
 	_rb& operator=(_rb&& other) & noexcept
@@ -134,6 +135,7 @@ struct _rb
 		m_size = other.m_size;
 		other.m_root = nullptr;
 		other.m_size = 0;
+		relink_root();
 		return *this;
 	}
 
@@ -162,6 +164,16 @@ struct _rb
 		using std::swap;
 		swap(lhs.m_root, rhs.m_root);
 		swap(lhs.m_size, rhs.m_size);
+		lhs.relink_root();
+		rhs.relink_root();
+	}
+
+	void relink_root() noexcept
+	{
+		if (m_root != nullptr)
+		{
+			m_root->parent.set_ptr(&m_root);
+		}
 	}
 
 
@@ -222,6 +234,7 @@ public:
 	{
 	}
 
+	rb_tree(rb_tree&&) = default;
 	rb_tree& operator=(rb_tree&&) & = default;
 
 
@@ -383,6 +396,7 @@ public:
 	friend void swap(rb_tree& lhs, rb_tree& rhs) noexcept
 	{
 		using std::swap;
+		swap(static_cast<_rb&>(lhs), static_cast<_rb&>(rhs));
 		swap(lhs.m_key_selector, rhs.m_key_selector);
 		swap(lhs.m_comparator, rhs.m_comparator);
 	}

@@ -277,42 +277,43 @@ _list::hook* _avl::flatten()
 	m_root = nullptr;
 	m_size = 0;
 
-	auto const flatten_side = [](hook* node, bool const l) -> _list::hook*
+	// Rotate the tree right until the element at its root has no left child, which makes it the
+	// next element in order, and append that element to the list. This takes fewer rotations than
+	// there are elements. An appended element's left child is null and its right child has been
+	// read, so both are reused as its list links, which also resets any tags in the child pointers.
+	_list::hook* head = nullptr;
+	_list::hook* tail = nullptr;
+
+	for (hook* rest = root; rest != nullptr;)
 	{
-		bool const r = !l;
-
-		while (node->children[l] != nullptr)
+		if (hook* const left = rest->children[0].ptr())
 		{
-			// Rotate the whole left subtree right to left turning it into a list.
-			// It is important that each non-zero child pointer is overwritten to reset tags.
-
-			hook* const tail = node->children[l].ptr();
-			hook* head = tail;
-
-			while (head->children[r] != nullptr)
-			{
-				hook* const pivot = head->children[r].ptr();
-
-				pivot->children[l] = head;
-				head->children[r] = pivot;
-
-				head = pivot;
-			}
-
-			node->children[l] = head;
-			head->children[r] = node;
-
-			node = tail;
+			rest->children[0] = left->children[1].ptr();
+			left->children[1] = rest;
+			rest = left;
+			continue;
 		}
 
-		return start_lifetime_as<_list::hook>(node);
-	};
+		hook* const right = rest->children[1].ptr();
+		_list::hook* const node = start_lifetime_as<_list::hook>(rest);
 
-	_list::hook* const head = flatten_side(root, 0);
-	_list::hook* const tail = flatten_side(root, 1);
+		if (tail == nullptr)
+		{
+			head = node;
+		}
+		else
+		{
+			tail->siblings[0] = node;
+			node->siblings[1] = tail;
+		}
 
-	head->siblings[0] = tail;
-	tail->siblings[1] = head;
+		tail = node;
+		rest = right;
+	}
+
+	// Close the circular list.
+	head->siblings[1] = tail;
+	tail->siblings[0] = head;
 
 	return head;
 }
@@ -337,7 +338,7 @@ ptr<hook>* _avl::iterator_advance(ptr<hook>* const children, bool const l)
 	hook* node = vsm_detail_avl_hook_from_children(children);
 
 	// Iterate through ancestors until the branch where the node is the left child.
-	while (node != node->parent->ptr())
+	while (node != node->parent[l].ptr())
 	{
 		node = vsm_detail_avl_hook_from_children(node->parent);
 	}

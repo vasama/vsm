@@ -5,6 +5,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <random>
+#include <type_traits>
 
 using namespace vsm;
 using namespace vsm::intrusive;
@@ -19,6 +20,9 @@ struct key_selector
 		return node.value;
 	}
 };
+
+static_assert(std::is_nothrow_move_constructible_v<max_heap<element, key_selector>>);
+static_assert(std::is_nothrow_move_assignable_v<max_heap<element, key_selector>>);
 
 struct two_heaps
 {
