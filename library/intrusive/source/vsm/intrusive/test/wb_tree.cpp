@@ -348,4 +348,56 @@ TEST_CASE("wb_tree::replace", "[intrusive][wb_tree]")
 	check_tree_replace<tree_type>();
 }
 
+TEST_CASE("wb_tree::select and rank", "[intrusive][wb_tree]")
+{
+	elements e;
+
+	int const count = GENERATE(1, 2, 3, 7, 20, 100);
+	CAPTURE(count);
+
+	tree_type tree;
+	tree_type const& const_tree = tree;
+
+	// Insert in a scrambled order (37 is coprime to every count above).
+	for (int i = 0; i < count; ++i)
+	{
+		REQUIRE(tree.insert(e(i * 37 % count)).inserted);
+	}
+
+	// Checks that the elements, in order, have the specified values.
+	auto const check = [&](std::vector<int> const& values)
+	{
+		REQUIRE(tree.size() == values.size());
+		for (size_t r = 0; r < values.size(); ++r)
+		{
+			CAPTURE(r);
+			REQUIRE(tree.select(r).value == values[r]);
+			REQUIRE(&const_tree.select(r) == &tree.select(r));
+			REQUIRE(tree.rank(*tree.find(values[r])) == r);
+		}
+	};
+
+	std::vector<int> values;
+	for (int i = 0; i < count; ++i)
+	{
+		values.push_back(i);
+	}
+	check(values);
+
+	// Erasing maintains the weights.
+	std::vector<int> odd_values;
+	for (int const value : values)
+	{
+		if (value % 2 == 0)
+		{
+			tree.erase(*tree.find(value));
+		}
+		else
+		{
+			odd_values.push_back(value);
+		}
+	}
+	check(odd_values);
+}
+
 } // namespace

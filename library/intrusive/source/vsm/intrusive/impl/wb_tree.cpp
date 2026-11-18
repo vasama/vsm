@@ -127,24 +127,31 @@ hook* _wb::select(size_t rank) const
 			return node;
 		}
 
-		node = node->children[rank > left_weight];
-		if (rank > left_weight)
+		if (rank < left_weight)
 		{
-			rank -= left_weight;
+			node = node->children[0];
+		}
+		else
+		{
+			rank -= left_weight + 1;
+			node = node->children[1];
 		}
 	}
 }
 
 size_t _wb::rank(hook const* node) const
 {
-	size_t rank = 0;
+	// The elements before the node in its own subtree.
+	size_t rank = weight(node->children[0]);
+
 	while (node->parent != &m_root)
 	{
 		hook const* const parent = vsm_detail_wb_hook_from_children(node->parent);
 
+		// If the node is the right child, the parent and its left subtree precede it.
 		if (node != parent->children[0])
 		{
-			rank += weight(parent->children[0]);
+			rank += weight(parent->children[0]) + 1;
 		}
 
 		node = parent;
