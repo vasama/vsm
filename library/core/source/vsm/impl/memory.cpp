@@ -1,28 +1,27 @@
 #include <vsm/memory.hpp>
 
-#include <cstring>
+using namespace vsm;
+using namespace vsm::detail;
 
-void vsm::memswap(void* const lhs, void* const rhs, size_t const size)
+void detail::_memswap(
+	unsigned char* vsm_restrict l,
+	unsigned char* vsm_restrict r,
+	size_t const size) noexcept
 {
-	static constexpr size_t block_size = 64;
+	static constexpr size_t block_size = _memswap_inline_threshold;
 
-	auto const l = static_cast<unsigned char*>(lhs);
-	auto const r = static_cast<unsigned char*>(rhs);
-
-	alignas(block_size) unsigned char buffer[block_size];
+	unsigned char tmp_buffer[block_size];
 	size_t offset = 0;
 
 	for (size_t const block_end = size - size % block_size; offset < block_end; offset += block_size)
 	{
-		memcpy(buffer, l + offset, block_size);
-		memcpy(l + offset, r + offset, block_size);
-		memcpy(r + offset, buffer, block_size);
+		std::memcpy(tmp_buffer, l + offset, block_size);
+		std::memcpy(l + offset, r + offset, block_size);
+		std::memcpy(r + offset, tmp_buffer, block_size);
 	}
 
 	if (size_t const remaining = size - offset)
 	{
-		memcpy(buffer, l + offset, remaining);
-		memcpy(l + offset, r + offset, remaining);
-		memcpy(r + offset, buffer, remaining);
+		_memswap_inline(l + offset, r + offset, remaining);
 	}
 }

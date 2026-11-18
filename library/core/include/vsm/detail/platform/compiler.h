@@ -68,4 +68,12 @@
 #	define vsm_static_analyzer 0
 #endif
 
+#ifndef vsm_has_builtin
+#	ifdef __has_builtin
+#		define vsm_has_builtin __has_builtin
+#	else
+#		define vsm_has_builtin(builtin) 0
+#	endif
+#endif
+
 // NOLINTEND(modernize-macro-to-enum)

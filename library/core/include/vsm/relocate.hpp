@@ -201,6 +201,7 @@ T* relocate_at(T* const source, T* const destination)
 	}
 }
 
+
 template<
 	detail::nothrow_input_iterator SourceIterator,
 	detail::nothrow_sentinel_for<SourceIterator> SourceSentinel,
