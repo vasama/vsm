@@ -9,12 +9,15 @@
 #include <vsm/platform.h>
 #include <vsm/relocate.hpp>
 #include <vsm/sanitizer/address.h>
+#include <vsm/sanitizer/address/swap.hpp>
 #include <vsm/standard.hpp>
 #include <vsm/standard/stdexcept.hpp>
+#include <vsm/swap.hpp>
 #include <vsm/utility.hpp>
 
 #include <bit>
 #include <limits>
+#include <utility>
 
 namespace vsm::detail {
 
@@ -1015,10 +1018,116 @@ void _array_table_move_assign(
 	_array_table_move<T>(dst, src);
 }
 
+template<typename T, typename I>
+void _array_table_swap_local(_array_table<I>& lhs, _array_table<I>& rhs) noexcept
+{
+	size_t const hash_mask = lhs.m_hash_mask;
+	vsm_assert(hash_mask == rhs.m_hash_mask);
+
+	_array_table<I>& small = lhs.m_size <= rhs.m_size ? lhs : rhs;
+	_array_table<I>& large = lhs.m_size <= rhs.m_size ? rhs : lhs;
+
+	size_t const small_size = small.m_size;
+	size_t const large_size = large.m_size;
+
+	_array_table_bucket<I>* const small_buckets = small._get_storage();
+	_array_table_bucket<I>* const large_buckets = large._get_storage();
+
+	T* const small_data = reinterpret_cast<T*>(_array_table_data(small_buckets, hash_mask));
+	T* const large_data = reinterpret_cast<T*>(_array_table_data(large_buckets, hash_mask));
+
+#if vsm_has_address_sanitizer
+	_array_table_update_annotation<sizeof(T)>(small, small_size, large_size);
+#endif
+
+	// TODO: Use a swap algorithm.
+	for (size_t i = 0; i < small_size; ++i)
+	{
+		vsm::swap(small_data[i], large_data[i]);
+	}
+
+	if (large_size != small_size)
+	{
+		vsm::uninitialized_relocate_n(
+			large_data + small_size,
+			large_size - small_size,
+			small_data + small_size);
+	}
+
+#if vsm_has_address_sanitizer
+	_array_table_update_annotation<sizeof(T)>(large, large_size, small_size);
+#endif
+
+	vsm_memswap_no_sanitize_address(
+		small_buckets,
+		large_buckets,
+		(hash_mask + 1) * sizeof(_array_table_bucket<I>));
+
+	std::swap(small, large);
+}
+
 template<typename T, typename I, typename P, typename A>
 void _array_table_swap(
 	_array_table_with_allocator<I, P, A>& lhs,
-	_array_table_with_allocator<I, P, A>& rhs) noexcept;
+	_array_table_with_allocator<I, P, A>& rhs) noexcept
+{
+	vsm_assert(&lhs != &rhs);
+
+	{
+		using std::swap;
+		swap(lhs.m_policies, rhs.m_policies);
+		swap(lhs.m_allocator, rhs.m_allocator);
+	}
+
+	if (lhs.m_is_local && rhs.m_is_local)
+	{
+		_array_table_swap_local<T>(
+			static_cast<_array_table<I>&>(lhs),
+			static_cast<_array_table<I>&>(rhs));
+	}
+	else if (lhs.m_is_local || rhs.m_is_local)
+	{
+		_array_table_with_allocator<I, P, A>& small = lhs.m_is_local ? lhs : rhs;
+		_array_table_with_allocator<I, P, A>& large = lhs.m_is_local ? rhs : lhs;
+
+		size_t const local_hash_mask = small.m_hash_mask;
+		size_t const small_size = small.m_size;
+
+		_array_table<I> const large_table = large;
+		_array_table_bucket<I>* const large_storage = large._get_storage_ptr();
+
+#if vsm_has_address_sanitizer
+		_array_table_update_annotation<sizeof(T)>(
+			large._get_storage(),
+			local_hash_mask,
+			/* old_size: */ 0,
+			/* new_size: */ _array_table_max_size(local_hash_mask));
+#endif
+
+		_array_table_move<T>(large, small);
+
+#if vsm_has_address_sanitizer
+		_array_table_update_annotation<sizeof(T)>(
+			small._get_storage(),
+			local_hash_mask,
+			/* old_size: */ small_size,
+			/* new_size: */ 0);
+#endif
+
+		static_cast<_array_table<I>&>(small) = large_table;
+		small._set_storage_ptr(large_storage);
+	}
+	else
+	{
+		_array_table_bucket<I>* const lhs_storage = lhs._get_storage_ptr();
+		_array_table_bucket<I>* const rhs_storage = rhs._get_storage_ptr();
+
+		std::swap(static_cast<_array_table<I>&>(lhs), static_cast<_array_table<I>&>(rhs));
+
+		lhs._set_storage_ptr(rhs_storage);
+		rhs._set_storage_ptr(lhs_storage);
+	}
+}
 
 
 template<typename T, typename K, typename I, typename P, typename A>
@@ -1366,10 +1475,15 @@ public:
 	void swap(_array_table_impl& other) noexcept
 		requires allocators::is_propagatable_v<A>
 	{
+		static_assert(is_nothrow_relocatable_v<T>);
+		static_assert(std::is_nothrow_swappable_v<T>);
 		static_assert(std::is_nothrow_swappable_v<P>);
 		static_assert(std::is_nothrow_swappable_v<A>);
 
-		_array_table_swap<T, Capacity != 0>(*this, other);
+		if (vsm_likely(this != &other))
+		{
+			_array_table_swap<T>(*this, other);
+		}
 	}
 
 private:

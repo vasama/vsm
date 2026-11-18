@@ -9,6 +9,7 @@
 #include <vsm/platform.h>
 #include <vsm/relocate.hpp>
 #include <vsm/sanitizer/address.h>
+#include <vsm/sanitizer/address/swap.hpp>
 #include <vsm/standard.hpp>
 #include <vsm/standard/stdexcept.hpp>
 #include <vsm/swap.hpp>
@@ -1089,23 +1090,6 @@ void _swiss_table_move_assign(
 	_swiss_table_move<T>(dst, src);
 }
 
-vsm_no_sanitize_address
-inline void _swiss_table_ctrl_swap(
-	_swiss_table_ctrl* const lhs,
-	_swiss_table_ctrl* const rhs,
-	size_t const capacity) noexcept
-{
-	size_t const ctrl_size = _swiss_table_ctrl_size(capacity);
-
-	for (size_t i = 0; i < ctrl_size; ++i)
-	{
-		_swiss_table_ctrl const lhs_ctrl = lhs[i];
-
-		lhs[i] = rhs[i];
-		rhs[i] = lhs_ctrl;
-	}
-}
-
 template<typename T>
 void _swiss_table_swap_local(_swiss_table& lhs, _swiss_table& rhs) noexcept
 {
@@ -1118,36 +1102,45 @@ void _swiss_table_swap_local(_swiss_table& lhs, _swiss_table& rhs) noexcept
 	_swiss_table_ctrl* const lhs_ctrl = _swiss_table_ctrl_ptr(lhs_data, capacity, sizeof(T));
 	_swiss_table_ctrl* const rhs_ctrl = _swiss_table_ctrl_ptr(rhs_data, capacity, sizeof(T));
 
-	for (size_t i = 0; i < capacity; ++i)
+#if !vsm_has_address_sanitizer
+	if constexpr (is_bitwise_relocatable_v<T>)
 	{
-		bool const lhs_full = _swiss_table_ctrl_get(lhs_ctrl, i) >= _swiss_table_ctrl::zero;
-		bool const rhs_full = _swiss_table_ctrl_get(rhs_ctrl, i) >= _swiss_table_ctrl::zero;
-
-		T* const lhs_slot = reinterpret_cast<T*>(lhs_data + i * sizeof(T));
-		T* const rhs_slot = reinterpret_cast<T*>(rhs_data + i * sizeof(T));
-
-		if (lhs_full && rhs_full)
+		vsm::memswap(lhs_data, rhs_data, capacity * sizeof(T));
+	}
+	else
+#endif
+	{
+		for (size_t i = 0; i < capacity; ++i)
 		{
-			vsm::swap(*reinterpret_cast<T*>(lhs_slot), *reinterpret_cast<T*>(rhs_slot));
-		}
-		else if (lhs_full || rhs_full)
-		{
-			T* const src_slot = lhs_full ? lhs_slot : rhs_slot;
-			T* const dst_slot = lhs_full ? rhs_slot : lhs_slot;
+			bool const lhs_full = _swiss_table_ctrl_get(lhs_ctrl, i) >= _swiss_table_ctrl::zero;
+			bool const rhs_full = _swiss_table_ctrl_get(rhs_ctrl, i) >= _swiss_table_ctrl::zero;
+	
+			T* const lhs_slot = reinterpret_cast<T*>(lhs_data + i * sizeof(T));
+			T* const rhs_slot = reinterpret_cast<T*>(rhs_data + i * sizeof(T));
+	
+			if (lhs_full && rhs_full)
+			{
+				vsm::swap(*reinterpret_cast<T*>(lhs_slot), *reinterpret_cast<T*>(rhs_slot));
+			}
+			else if (lhs_full || rhs_full)
+			{
+				T* const src_slot = lhs_full ? lhs_slot : rhs_slot;
+				T* const dst_slot = lhs_full ? rhs_slot : lhs_slot;
 
 #if vsm_has_address_sanitizer
-			__asan_unpoison_memory_region(dst_slot, sizeof(T));
+				__asan_unpoison_memory_region(dst_slot, sizeof(T));
 #endif
 
-			vsm::relocate_at(src_slot, dst_slot);
+				vsm::relocate_at(src_slot, dst_slot);
 
 #if vsm_has_address_sanitizer
-			__asan_poison_memory_region(src_slot, sizeof(T));
+				__asan_poison_memory_region(src_slot, sizeof(T));
 #endif
+			}
 		}
 	}
 
-	_swiss_table_ctrl_swap(lhs_ctrl, rhs_ctrl, capacity);
+	vsm_memswap_no_sanitize_address(lhs_ctrl, rhs_ctrl, _swiss_table_ctrl_size(capacity));
 	std::swap(static_cast<_swiss_table&>(lhs), static_cast<_swiss_table&>(rhs));
 }
 
@@ -1687,6 +1680,7 @@ public:
 		requires allocators::is_propagatable_v<A>
 	{
 		static_assert(is_nothrow_relocatable_v<T>);
+		static_assert(std::is_nothrow_swappable_v<T>);
 		static_assert(std::is_nothrow_swappable_v<P>);
 		static_assert(std::is_nothrow_swappable_v<A>);
 

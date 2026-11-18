@@ -246,6 +246,80 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
+	"array_map tables can be swapped",
+	"[hash_table][array_table][array_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, std::string>;
+
+	// Long enough to be allocated, so that lost or duplicated elements are detected.
+	auto const value = [](char const table, size_t const i)
+	{
+		return std::string(32, table) + std::to_string(i);
+	};
+
+	// The largest count exceeds the local capacity, so that the table grows out of its local
+	// storage.
+	size_t const lhs_count = GENERATE(as<size_t>(), 0, 3, 100);
+	size_t const rhs_count = GENERATE(as<size_t>(), 0, 5, 100);
+	CAPTURE(lhs_count, rhs_count);
+
+	map_type lhs;
+	for (size_t i = 0; i < lhs_count; ++i)
+	{
+		REQUIRE(lhs.insert(i, value('l', i)).inserted);
+	}
+
+	map_type rhs;
+	for (size_t i = 0; i < rhs_count; ++i)
+	{
+		REQUIRE(rhs.insert(i, value('r', i)).inserted);
+	}
+
+	lhs.swap(rhs);
+
+	auto const check = [&](map_type& map, char const table, size_t const count)
+	{
+		REQUIRE(map.size() == count);
+
+		// Insertion order is kept.
+		size_t i = 0;
+		for (auto const& element : map)
+		{
+			REQUIRE(i < count);
+			CHECK(element.key == i);
+			CHECK(element.value == value(table, i));
+			++i;
+		}
+		REQUIRE(i == count);
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			auto const* const element = map.find_ptr(i);
+			REQUIRE(element != nullptr);
+			CHECK(element->value == value(table, i));
+		}
+		for (size_t i = count; i < 100; ++i)
+		{
+			CHECK(!map.contains(i));
+		}
+
+		// The table remains usable, including growth.
+		for (size_t i = count; i < count + 100; ++i)
+		{
+			REQUIRE(map.insert(i, value(table, i)).inserted);
+		}
+		for (size_t i = 0; i < count + 100; ++i)
+		{
+			REQUIRE(map.contains(i));
+		}
+	};
+
+	check(lhs, 'r', rhs_count);
+	check(rhs, 'l', lhs_count);
+}
+
+TEMPLATE_LIST_TEST_CASE(
 	"array_map at throws for an absent key",
 	"[hash_table][array_table][array_map]",
 	map_types)
