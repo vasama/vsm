@@ -4,6 +4,10 @@
 #include <vsm/intrusive/link.hpp>
 
 namespace vsm::intrusive {
+
+template<typename T>
+class mpsc_queue;
+
 namespace detail {
 
 struct _flist
@@ -22,7 +26,7 @@ struct _flist
 		using difference_type = ptrdiff_t;
 		using value_type = T;
 		using pointer = T*;
-		using reference = T;
+		using reference = T&;
 
 
 		iterator() = default;
@@ -274,6 +278,9 @@ private:
 	{
 		return detail::linker::construct<hook, tag_type>(element);
 	}
+
+	template<typename>
+	friend class mpsc_queue;
 
 	[[nodiscard]] static auto* get_hook(auto* const element)
 	{

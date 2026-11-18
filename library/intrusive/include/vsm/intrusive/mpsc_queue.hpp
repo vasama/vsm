@@ -20,7 +20,8 @@ struct _mpscq
 	atomic<hook_pair> m_atom = hook_pair{ nullptr, nullptr };
 
 	bool push_one(hook* node);
-	bool push_all(hook* head, hook* tail);
+	bool push_all_lifo(hook* head, hook* tail);
+	bool push_all_fifo(hook* head, hook* tail);
 	hook_pair pop_all_lifo();
 	hook_pair pop_all_fifo();
 };
@@ -55,8 +56,36 @@ public:
 	}
 
 	/// @brief Splice a list of elements at the end of the queue.
-	/// @returns True if the queue was previously empty.
-	bool splice_back(forward_list<T>&& list);
+	/// @returns True if the list was not empty and the queue was previously empty.
+	bool splice_back(forward_list<T>&& list)
+	{
+		if (list.empty())
+		{
+			return false;
+		}
+
+		hook* const head = list.m_root.next;
+		hook* const tail = list.m_tail;
+		list.clear();
+
+		return _mpscq::push_all_fifo(head, tail);
+	}
+
+	/// @brief Splice a list of elements at the end of the queue in reverse order.
+	/// @returns True if the list was not empty and the queue was previously empty.
+	bool splice_back_reversed(forward_list<T>&& list)
+	{
+		if (list.empty())
+		{
+			return false;
+		}
+
+		hook* const head = list.m_root.next;
+		hook* const tail = list.m_tail;
+		list.clear();
+
+		return _mpscq::push_all_lifo(head, tail);
+	}
 
 	[[nodiscard]] forward_list<T> pop_all()
 	{

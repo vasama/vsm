@@ -23,10 +23,10 @@ static hook* reverse_list(hook* head)
 
 bool _mpscq::push_one(hook* const node)
 {
-	return push_all(node, node);
+	return push_all_lifo(node, node);
 }
 
-bool _mpscq::push_all(hook* const head, hook* const tail)
+bool _mpscq::push_all_lifo(hook* const head, hook* const tail)
 {
 	auto const update_atom = [&](hook_pair const& atom)
 	{
@@ -52,6 +52,13 @@ bool _mpscq::push_all(hook* const head, hook* const tail)
 		std::memory_order_acquire));
 
 	return atom.head == nullptr;
+}
+
+bool _mpscq::push_all_fifo(hook* const head, hook* const tail)
+{
+	tail->next = nullptr;
+	vsm_verify(reverse_list(head) == tail);
+	return push_all_lifo(tail, head);
 }
 
 _mpscq::hook_pair _mpscq::pop_all_lifo()
