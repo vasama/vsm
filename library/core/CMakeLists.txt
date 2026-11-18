@@ -48,6 +48,7 @@ vsm_add_library(
 		include/vsm/preprocessor.h
 		include/vsm/relocate.hpp
 		include/vsm/sanitizer/address.h
+		include/vsm/sanitizer/address/swap.hpp
 		include/vsm/standard.hpp
 		include/vsm/standard/bit.hpp
 		include/vsm/standard/memory.hpp
