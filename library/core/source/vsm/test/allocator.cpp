@@ -47,6 +47,51 @@ struct counting_allocator
 };
 static_assert(allocator<counting_allocator>);
 
+// Allocators with the managed, monotonic and resizing operations, which are const or not. An
+// allocator's operations must be const; a memory resource's need not be.
+struct const_operations
+{
+	allocation allocate(size_t min_size, size_t max_size) const noexcept;
+	void deallocate(allocation allocation) const noexcept;
+	void deallocate_all() const noexcept;
+
+	struct position_type {};
+	position_type get_position() const noexcept;
+	void reset_position(position_type position) const noexcept;
+
+	size_t resize(allocation allocation, size_t min_size, size_t max_size) const noexcept;
+};
+
+struct non_const_operations
+{
+	allocation allocate(size_t min_size, size_t max_size) const noexcept;
+	void deallocate(allocation allocation) const noexcept;
+	void deallocate_all() noexcept;
+
+	struct position_type {};
+	position_type get_position() const noexcept;
+	void reset_position(position_type position) noexcept;
+
+	size_t resize(allocation allocation, size_t min_size, size_t max_size) noexcept;
+};
+
+static_assert(managed_allocator<const_operations>);
+static_assert(monotonic_allocator<const_operations>);
+static_assert(resizing_allocator<const_operations>);
+
+static_assert(allocator<non_const_operations>);
+static_assert(managed_memory_resource<non_const_operations>);
+static_assert(monotonic_memory_resource<non_const_operations>);
+static_assert(resizing_memory_resource<non_const_operations>);
+static_assert(!managed_allocator<non_const_operations>);
+static_assert(!monotonic_allocator<non_const_operations>);
+static_assert(!resizing_allocator<non_const_operations>);
+
+// basic_allocator makes the operations of the memory resource const.
+static_assert(managed_allocator<basic_allocator<non_const_operations>>);
+static_assert(monotonic_allocator<basic_allocator<non_const_operations>>);
+static_assert(resizing_allocator<basic_allocator<non_const_operations>>);
+
 struct throwing_constructor : test::counted
 {
 	int value;

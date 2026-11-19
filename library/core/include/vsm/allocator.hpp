@@ -46,13 +46,6 @@ struct allocation
 namespace detail {
 
 template<typename T>
-inline constexpr bool _allocator_has_resize = requires (T& t, size_t const& s, allocation const& a)
-{
-	// size_t resize(allocation allocation, size_t min_size, size_t max_size) /* const */;
-	{ t.resize(a, s, s) } noexcept -> std::same_as<size_t>;
-};
-
-template<typename T>
 consteval bool _allocator_is_always_equal()
 {
 	if constexpr (requires { T::is_always_equal; })
@@ -79,10 +72,10 @@ consteval bool _allocator_is_propagatable()
 }
 
 template<typename T>
-typename T::position_type _allocator_position_type(int);
+typename T::position_type _memory_resource_position_type(int);
 
 template<typename T>
-void _allocator_position_type(...);
+void _memory_resource_position_type(...);
 
 } // namespace detail
 
@@ -117,7 +110,7 @@ concept managed_memory_resource = memory_resource<T> && requires (T& t)
 };
 
 template<typename T>
-concept managed_allocator = allocator<T> && managed_memory_resource<remove_cvref_t<T const>>;
+concept managed_allocator = allocator<T> && managed_memory_resource<remove_cvref_t<T> const>;
 
 
 template<typename T>
@@ -132,14 +125,27 @@ concept monotonic_memory_resource = memory_resource<T> && requires (T& t)
 };
 
 template<typename T>
-concept monotonic_allocator = allocator<T> && monotonic_memory_resource<remove_cvref_t<T const>>;
+concept monotonic_allocator = allocator<T> && monotonic_memory_resource<remove_cvref_t<T> const>;
+
+
+template<typename T>
+concept resizing_memory_resource =
+	memory_resource<T> &&
+	requires (T& t, size_t const& s, allocation const& a)
+{
+	// size_t resize(allocation allocation, size_t min_size, size_t max_size) /* const */;
+	//
+	// Resizes storage returned by allocate in place to at least min_size and at most max_size
+	// bytes, and returns the size actually allocated. On failure, returns 0 and leaves the
+	// allocation unchanged.
+	{ t.resize(a, s, s) } noexcept -> std::same_as<size_t>;
+};
+
+template<typename T>
+concept resizing_allocator = allocator<T> && resizing_memory_resource<remove_cvref_t<T> const>;
 
 
 namespace allocators {
-
-template<memory_resource T>
-inline constexpr bool has_resize_v = detail::_allocator_has_resize<T const>;
-
 
 template<allocator T>
 inline constexpr bool is_always_equal_v = detail::_allocator_is_always_equal<T>();
@@ -148,44 +154,8 @@ template<allocator T>
 inline constexpr bool is_propagatable_v = detail::_allocator_is_propagatable<T>();
 
 
-template<memory_resource Allocator>
-[[nodiscard]] constexpr size_t resize(
-	Allocator&& allocator,
-	allocation const allocation,
-	size_t const min_size)
-{
-	if constexpr (has_resize_v<Allocator>)
-	{
-		return allocator.resize(allocation, min_size, min_size);
-	}
-	else
-	{
-		return 0;
-	}
-}
-
-template<memory_resource Allocator>
-[[nodiscard]] constexpr size_t resize(
-	Allocator&& allocator,
-	allocation const allocation,
-	size_t const min_size,
-	size_t const max_size)
-{
-	vsm_assert(min_size <= max_size);
-
-	if constexpr (has_resize_v<Allocator>)
-	{
-		return allocator.resize(allocation, min_size, max_size);
-	}
-	else
-	{
-		return 0;
-	}
-}
-
-
 template<typename MemoryResource>
-using position_type_or_void = decltype(detail::_allocator_position_type<MemoryResource>(0));
+using position_type_or_void = decltype(detail::_memory_resource_position_type<MemoryResource>(0));
 
 } // namespace allocators
 
@@ -196,24 +166,6 @@ template<memory_resource Allocator>
 {
 	return allocator.allocate(min_size, min_size);
 }
-
-template<memory_resource Allocator>
-[[nodiscard]] constexpr allocation allocate(
-	Allocator&& allocator,
-	size_t const min_size,
-	size_t const max_size)
-{
-	return allocator.allocate(min_size, max_size);
-}
-
-template<memory_resource Allocator>
-[[nodiscard]] constexpr allocation allocate_at_least(
-	Allocator&& allocator,
-	size_t const min_size)
-{
-	return allocator.allocate(min_size, static_cast<size_t>(-1));
-}
-
 
 template<memory_resource Allocator>
 [[nodiscard]] constexpr allocation allocate_or_throw(
@@ -228,6 +180,16 @@ template<memory_resource Allocator>
 	}
 
 	return allocation;
+}
+
+
+template<memory_resource Allocator>
+[[nodiscard]] constexpr allocation allocate(
+	Allocator&& allocator,
+	size_t const min_size,
+	size_t const max_size)
+{
+	return allocator.allocate(min_size, max_size);
 }
 
 template<memory_resource Allocator>
@@ -248,6 +210,16 @@ template<memory_resource Allocator>
 	return allocation;
 }
 
+
+template<memory_resource Allocator>
+[[nodiscard]] constexpr allocation allocate_at_least(
+	Allocator&& allocator,
+	size_t const min_size)
+{
+	return allocator.allocate(min_size, static_cast<size_t>(-1));
+}
+
+
 template<memory_resource Allocator>
 [[nodiscard]] constexpr allocation allocate_at_least_or_throw(
 	Allocator&& allocator,
@@ -261,6 +233,42 @@ template<memory_resource Allocator>
 	}
 
 	return allocation;
+}
+
+
+template<memory_resource Allocator>
+[[nodiscard]] constexpr size_t resize_allocation(
+	Allocator&& allocator,
+	allocation const allocation,
+	size_t const min_size)
+{
+	if constexpr (resizing_memory_resource<std::remove_reference_t<Allocator>>)
+	{
+		return allocator.resize(allocation, min_size, min_size);
+	}
+	else
+	{
+		return 0;
+	}
+}
+
+template<memory_resource Allocator>
+[[nodiscard]] constexpr size_t resize_allocation(
+	Allocator&& allocator,
+	allocation const allocation,
+	size_t const min_size,
+	size_t const max_size)
+{
+	vsm_assert(min_size <= max_size);
+
+	if constexpr (resizing_memory_resource<std::remove_reference_t<Allocator>>)
+	{
+		return allocator.resize(allocation, min_size, max_size);
+	}
+	else
+	{
+		return 0;
+	}
 }
 
 
@@ -340,7 +348,7 @@ public:
 		vsm::allocation const allocation,
 		size_t const min_size,
 		size_t const max_size) const noexcept
-		requires allocators::has_resize_v<MemoryResource>
+		requires resizing_memory_resource<MemoryResource>
 	{
 		return m_memory_resource->resize(allocation, min_size, max_size);
 	}
