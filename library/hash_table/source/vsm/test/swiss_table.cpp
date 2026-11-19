@@ -2,6 +2,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <random>
 #include <ranges>
 
@@ -143,12 +144,27 @@ TEMPLATE_LIST_TEST_CASE("swiss_table group iteration", "[hash_table][swiss_table
 	std::array<_swiss_table_ctrl, group_type::size> ctrl = {};
 	ctrl.fill(GENERATE(_swiss_table_ctrl::empty, _swiss_table_ctrl::tomb));
 
-	size_t const index = GENERATE(range(static_cast<size_t>(0), group_type::size - 1));
+	// The first slot that is not free. At index == size, every slot is free.
+	size_t const index = GENERATE(range(static_cast<size_t>(0), group_type::size + 1));
 
-	ctrl[index] = GENERATE(
+	_swiss_table_ctrl const stop = GENERATE(
 		_swiss_table_ctrl::end,
 		static_cast<_swiss_table_ctrl>(0),
 		static_cast<_swiss_table_ctrl>(0x7f));
+
+	// Either only the slot at the index is not free, or none of the slots from the index on are.
+	// At index 0, the latter leaves no free slot at all.
+	bool const fill_rest = GENERATE(false, true);
+	CAPTURE(index, static_cast<int>(stop), fill_rest);
+
+	size_t const stop_end = fill_rest
+		? group_type::size
+		: std::min(index + 1, group_type::size);
+
+	for (size_t i = index; i < stop_end; ++i)
+	{
+		ctrl[i] = stop;
+	}
 
 	size_t const match = group_type(ctrl.data()).count_leading_free_or_end();
 

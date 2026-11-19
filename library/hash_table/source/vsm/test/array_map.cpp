@@ -1,4 +1,6 @@
 #include <vsm/array_map.hpp>
+
+#include <vsm/test/iteration_count.hpp>
 #include <vsm/testing/allocator.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -172,7 +174,7 @@ TEMPLATE_LIST_TEST_CASE(
 	}
 
 	REQUIRE(map.size() == count);
-	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == count);
+	REQUIRE(test::iteration_count(map) == count);
 
 	for (size_t i = 0; i < count; ++i)
 	{
@@ -581,7 +583,7 @@ TEMPLATE_LIST_TEST_CASE(
 	{
 		map.erase(map.begin());
 	}
-	REQUIRE(std::ranges::distance(map) == 0);
+	REQUIRE(test::iteration_count(map) == 0);
 }
 
 TEST_CASE(

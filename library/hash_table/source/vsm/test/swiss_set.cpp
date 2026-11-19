@@ -1,11 +1,13 @@
 #include <vsm/swiss_set.hpp>
 
+#include <vsm/test/iteration_count.hpp>
+
 #include <catch2/catch_all.hpp>
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <new>
-#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -97,6 +99,73 @@ TEST_CASE("swiss_table full tombs", "[hash_table][swiss_table]")
 		size_t const k = i << 7;
 		REQUIRE(set.insert(k).inserted);
 		REQUIRE(set.erase(k));
+	}
+}
+
+TEST_CASE("swiss_table iteration reaches the first and last slots", "[hash_table][swiss_table]")
+{
+	using set_type = swiss_set<
+		size_t,
+		default_key_selector,
+		default_allocator,
+		/* Hasher: */ std::identity>;
+
+	// With the identity hasher, the home slot of a key is (key >> 7) masked by the slot count minus
+	// one, which is all ones. Key 0 goes to the first slot, and last_key to the last slot, whatever
+	// the slot count.
+	size_t const first_key = 0;
+	size_t const last_key = ((std::numeric_limits<size_t>::max() >> 7) - 1) << 7;
+
+	std::vector<std::vector<size_t>> const cases =
+	{
+		{},
+		{ first_key },
+		{ last_key },
+		{ first_key, last_key },
+	};
+
+	for (bool const with_tombs : { false, true })
+	{
+		for (std::vector<size_t> const& keys : cases)
+		{
+			CAPTURE(with_tombs, keys);
+
+			// Large enough that, besides the first and last slots, nearly every group is free.
+			set_type set;
+			set.reserve(1000);
+
+			// Keys with the home slots 1-200, erased again, leaving tombs or empty slots.
+			if (with_tombs)
+			{
+				for (size_t i = 1; i <= 200; ++i)
+				{
+					REQUIRE(set.insert(i << 7).inserted);
+				}
+			}
+
+			for (size_t const key : keys)
+			{
+				REQUIRE(set.insert(key).inserted);
+			}
+
+			if (with_tombs)
+			{
+				for (size_t i = 1; i <= 200; ++i)
+				{
+					REQUIRE(set.erase(i << 7) == 1);
+				}
+			}
+
+			REQUIRE(set.size() == keys.size());
+
+			// Iteration is in slot order.
+			std::vector<size_t> visited;
+			for (auto it = set.begin(); it != set.end(); ++it)
+			{
+				visited.push_back(*it);
+			}
+			REQUIRE(visited == keys);
+		}
 	}
 }
 
@@ -351,7 +420,7 @@ TEMPLATE_LIST_TEST_CASE(
 	}
 
 	REQUIRE(set.size() == count);
-	REQUIRE(static_cast<size_t>(std::ranges::distance(set)) == count);
+	REQUIRE(test::iteration_count(set) == count);
 
 	for (size_t i = 0; i < count; ++i)
 	{

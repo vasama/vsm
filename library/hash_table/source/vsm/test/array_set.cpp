@@ -1,5 +1,7 @@
 #include <vsm/array_set.hpp>
 
+#include <vsm/test/iteration_count.hpp>
+
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
@@ -224,7 +226,7 @@ TEMPLATE_LIST_TEST_CASE(
 	}
 
 	REQUIRE(set.size() == count);
-	REQUIRE(static_cast<size_t>(std::ranges::distance(set)) == count);
+	REQUIRE(test::iteration_count(set) == count);
 
 	for (size_t i = 0; i < count; ++i)
 	{

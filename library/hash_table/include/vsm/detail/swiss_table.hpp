@@ -154,7 +154,8 @@ public:
 		return iterator_type(m_ctrl & ~(m_ctrl << 7) & msb_bytes);
 	}
 
-	// Matches _swiss_table_ctrl::empty, _swiss_table_ctrl::tomb, or _swiss_table_ctrl::end.
+	// Counts the leading free (_swiss_table_ctrl::empty or _swiss_table_ctrl::tomb) slots, stopping
+	// at a full slot or _swiss_table_ctrl::end.
 	[[nodiscard]] size_t count_leading_free_or_end() const
 	{
 		size_t const mask = (m_ctrl | ~(m_ctrl >> 7)) & lsb_bytes;
@@ -230,7 +231,7 @@ public:
 		__m128i const v_end = _mm_set1_epi8(static_cast<int8_t>(_swiss_table_ctrl::end));
 		uint32_t const mask = static_cast<uint32_t>(
 			_mm_movemask_epi8(_mm_cmpgt_epi8(v_end, m_ctrl)));
-		return mask == 0 ? size : static_cast<size_t>(std::countr_one(mask));
+		return static_cast<size_t>(std::countr_one(mask));
 	}
 
 	static void convert_special_to_empty_and_full_to_tomb(_swiss_table_ctrl* group);
@@ -1329,7 +1330,7 @@ public:
 		return *this;
 	}
 
-	[[nodiscard]] _swiss_table_iterator_n& operator++(int) &
+	[[nodiscard]] _swiss_table_iterator_n operator++(int) &
 	{
 		auto it = *this;
 		_swiss_table_iterator_n_base::advance<sizeof(T)>();
@@ -1367,7 +1368,7 @@ public:
 	{
 	}
 
-	_swiss_table_iterator_1 operator++() &
+	_swiss_table_iterator_1& operator++() &
 	{
 		_swiss_table_iterator_1_base::m_data = nullptr;
 		return *this;
@@ -1377,7 +1378,7 @@ public:
 	{
 		auto it = *this;
 		_swiss_table_iterator_1_base::m_data = nullptr;
-		return *this;
+		return it;
 	}
 };
 

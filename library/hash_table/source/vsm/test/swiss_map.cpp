@@ -1,10 +1,13 @@
 #include <vsm/swiss_map.hpp>
 
+#include <vsm/test/iteration_count.hpp>
+
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <ranges>
@@ -41,6 +44,30 @@ using map_types = std::tuple<
 >;
 
 using std_map_type = std::unordered_map<size_t, size_t>;
+
+template<typename Map>
+consteval bool check_iterator_concepts()
+{
+	using sentinel = decltype(std::declval<Map&>().end());
+
+	static_assert(std::forward_iterator<typename Map::iterator>);
+	static_assert(std::forward_iterator<typename Map::const_iterator>);
+	static_assert(std::forward_iterator<typename Map::single_iterator>);
+	static_assert(std::forward_iterator<typename Map::const_single_iterator>);
+
+	static_assert(std::sentinel_for<sentinel, typename Map::iterator>);
+	static_assert(std::sentinel_for<sentinel, typename Map::const_iterator>);
+	static_assert(std::sentinel_for<sentinel, typename Map::single_iterator>);
+	static_assert(std::sentinel_for<sentinel, typename Map::const_single_iterator>);
+
+	static_assert(std::ranges::forward_range<Map>);
+	static_assert(std::ranges::forward_range<Map const>);
+
+	return true;
+}
+
+static_assert(check_iterator_concepts<swiss_map<size_t, size_t>>());
+static_assert(check_iterator_concepts<small_swiss_map<size_t, size_t, 15>>());
 
 TEMPLATE_LIST_TEST_CASE("swiss_map default constructor", "[hash_table][swiss_table][swiss_map]", map_types)
 {
@@ -146,7 +173,7 @@ TEMPLATE_LIST_TEST_CASE(
 			REQUIRE(element->value == i);
 		}
 	}
-	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == count / 2);
+	REQUIRE(test::iteration_count(map) == count / 2);
 
 	// The erased slots can be reused.
 	for (size_t i = 0; i < count; i += 2)
@@ -159,7 +186,161 @@ TEMPLATE_LIST_TEST_CASE(
 	{
 		map.erase(map.begin());
 	}
-	REQUIRE(std::ranges::distance(map) == 0);
+	REQUIRE(test::iteration_count(map) == 0);
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map iteration visits each element once",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	// Insert keys [0, count) and keep every stride-th one (none for stride 0). The sparse table has
+	// whole groups without elements, the emptied one has only tombs and empty slots.
+	auto const [count, stride] = GENERATE(table<size_t, size_t>({
+		{ 0, 1 },
+		{ 3, 1 },
+		{ 100, 1 },
+		{ 100, 2 },
+		{ 1000, 97 },
+		{ 100, 0 },
+	}));
+	CAPTURE(count, stride);
+
+	map_type map;
+	for (size_t i = 0; i < count; ++i)
+	{
+		REQUIRE(map.insert(i, i).inserted);
+	}
+
+	std::vector<size_t> expected;
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (stride != 0 && i % stride == 0)
+		{
+			expected.push_back(i);
+		}
+		else
+		{
+			REQUIRE(map.erase(i) == 1);
+		}
+	}
+	REQUIRE(map.size() == expected.size());
+
+	auto const check_keys = [&](std::vector<size_t> keys)
+	{
+		std::ranges::sort(keys);
+		REQUIRE(keys == expected);
+	};
+
+	// Mutable iterators, modifying the values.
+	{
+		std::vector<size_t> keys;
+		for (auto it = map.begin(); it != map.end(); ++it)
+		{
+			REQUIRE(it->value == it->key);
+			(*it).value = it->key + 1;
+			keys.push_back(it->key);
+		}
+		check_keys(keys);
+	}
+
+	// Const iterators see the modified values.
+	{
+		std::vector<size_t> keys;
+		map_type const& const_map = map;
+		for (auto it = const_map.begin(); it != const_map.end(); ++it)
+		{
+			REQUIRE(it->value == it->key + 1);
+			keys.push_back(it->key);
+		}
+		check_keys(keys);
+	}
+
+	{
+		std::vector<size_t> keys;
+		for (auto it = map.cbegin(); it != map.cend(); ++it)
+		{
+			keys.push_back(it->key);
+		}
+		check_keys(keys);
+	}
+
+	{
+		std::vector<size_t> keys;
+		for (auto const& element : map)
+		{
+			keys.push_back(element.key);
+		}
+		check_keys(keys);
+	}
+
+	// Post-increment returns the iterator before the increment.
+	{
+		std::vector<size_t> keys;
+		for (auto it = map.begin(); it != map.end();)
+		{
+			auto const old = it++;
+			REQUIRE(old != it);
+			keys.push_back(old->key);
+		}
+		check_keys(keys);
+	}
+
+	{
+		std::vector<size_t> keys;
+		for (auto it = std::as_const(map).begin(); it != map.end();)
+		{
+			auto const old = it++;
+			REQUIRE(old != it);
+			keys.push_back(old->key);
+		}
+		check_keys(keys);
+	}
+
+	// A mutable iterator converts to an equal const iterator.
+	typename map_type::const_iterator const it = map.begin();
+	REQUIRE(it == std::as_const(map).begin());
+	REQUIRE((it == map.end()) == expected.empty());
+}
+
+TEMPLATE_LIST_TEST_CASE(
+	"swiss_map single element iterators reach the end when incremented",
+	"[hash_table][swiss_table][swiss_map]",
+	map_types)
+{
+	using map_type = typename TestType::template type<size_t, size_t>;
+
+	map_type map;
+	for (size_t i = 0; i < 10; ++i)
+	{
+		REQUIRE(map.insert(i, i * 10).inserted);
+	}
+
+	auto const check = [&](auto const find)
+	{
+		{
+			auto it = find(size_t(5));
+			REQUIRE(it != map.end());
+
+			auto& result = ++it;
+			REQUIRE(&result == &it);
+			REQUIRE(it == map.end());
+		}
+
+		{
+			auto it = find(size_t(5));
+			auto const old = it++;
+			REQUIRE(it == map.end());
+			REQUIRE(old != map.end());
+			REQUIRE(old->key == 5);
+			REQUIRE(old->value == 50);
+		}
+	};
+
+	check([&](size_t const key) { return map.find(key); });
+	check([&](size_t const key) { return std::as_const(map).find(key); });
 }
 
 TEMPLATE_LIST_TEST_CASE(
@@ -198,7 +379,7 @@ TEMPLATE_LIST_TEST_CASE(
 	}
 
 	REQUIRE(map.size() == count);
-	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == count);
+	REQUIRE(test::iteration_count(map) == count);
 
 	for (size_t i = 0; i < count; ++i)
 	{
@@ -347,7 +528,7 @@ TEMPLATE_LIST_TEST_CASE(
 	}
 
 	REQUIRE(map.size() == next_key - first_key);
-	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == map.size());
+	REQUIRE(test::iteration_count(map) == map.size());
 
 	for (size_t key = 0; key < next_key; ++key)
 	{
@@ -422,7 +603,7 @@ TEMPLATE_TEST_CASE_SIG(
 	REQUIRE(map.capacity() == 56);
 
 	REQUIRE(map.size() == 29);
-	REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == 29);
+	REQUIRE(test::iteration_count(map) == 29);
 
 	for (size_t i = 0; i < 56; ++i)
 	{
@@ -481,7 +662,7 @@ TEMPLATE_LIST_TEST_CASE(
 	auto const check = [&](map_type& map, char const table, size_t const count)
 	{
 		REQUIRE(map.size() == count);
-		REQUIRE(static_cast<size_t>(std::ranges::distance(map)) == count);
+		REQUIRE(test::iteration_count(map) == count);
 
 		for (size_t i = 0; i < count; ++i)
 		{
