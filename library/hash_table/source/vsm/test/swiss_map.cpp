@@ -851,7 +851,6 @@ static_assert(can_insert_or_assign<uint8_map, int, size_t>);
 // a size between the requested and the returned one.
 struct oversizing_allocator
 {
-	static constexpr bool is_always_equal = true;
 	static constexpr bool is_propagatable = true;
 
 	struct sizes
