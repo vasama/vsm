@@ -244,7 +244,7 @@ T* _vector_reserve_at(_vector_base<A>& vector, size_t const index, size_t const 
 	T* const old_pos = old_ptr + index;
 	T* const old_end = old_ptr + old_size;
 
-	if constexpr (allocators::has_resize_v<A>)
+	if constexpr (resizing_allocator<A>)
 	{
 		if (_vector_has_ptr(vector))
 		{
