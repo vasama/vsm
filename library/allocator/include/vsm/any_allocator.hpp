@@ -42,7 +42,7 @@ struct any_memory_resource_resize
 		size_t const min_size,
 		size_t const max_size) noexcept
 	{
-		return allocators::resize(allocator, allocation, min_size, max_size);
+		return vsm::resize_allocation(allocator, allocation, min_size, max_size);
 	}
 };
 
