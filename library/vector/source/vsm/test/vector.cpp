@@ -591,7 +591,6 @@ bool count_down(size_t& countdown)
 
 struct failing_allocator
 {
-	static constexpr bool is_always_equal = true;
 	static constexpr bool is_propagatable = true;
 
 	[[nodiscard]] allocation allocate(size_t const min_size, size_t const max_size) const noexcept
@@ -1248,7 +1247,6 @@ struct alignas(Alignment) aligned_element
 // A pointer-sized allocator, which forwards to new_allocator.
 struct pointer_sized_allocator
 {
-	static constexpr bool is_always_equal = true;
 	static constexpr bool is_propagatable = true;
 
 	void* unused = nullptr;
