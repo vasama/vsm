@@ -102,6 +102,25 @@ TEST_CASE("exponential_lower_bound_near", "[algorithm]")
 				hint = std_lower_bound;
 			}
 		}
+
+		// Hints before the target search forward.
+		SECTION("hint = begin")
+		{
+			hint = haystack.begin();
+		}
+
+		SECTION("hint = middle")
+		{
+			hint = haystack.begin() + static_cast<ptrdiff_t>(haystack.size() / 2);
+		}
+
+		if (std_lower_bound != haystack.begin())
+		{
+			SECTION("hint = before target")
+			{
+				hint = std_lower_bound - 1;
+			}
+		}
 	}
 
 	CAPTURE(haystack.size());
