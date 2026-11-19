@@ -174,7 +174,7 @@ TEST_CASE("list can be move constructed", "[intrusive][list]")
 	CHECK(check_values(source, { 5 }));
 }
 
-TEST_CASE("list::remove" "[intrusive][list]")
+TEST_CASE("list::remove", "[intrusive][list]")
 {
 	list_type list;
 	elements e;
