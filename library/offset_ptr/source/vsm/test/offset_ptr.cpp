@@ -44,4 +44,83 @@ TEST_CASE("offset_ptr memcpy", "[offset_ptr]")
 	REQUIRE(b.b.peer.get() == &b.a);
 }
 
+TEST_CASE("offset_ptr null", "[offset_ptr]")
+{
+	int value = 0;
+
+	offset_ptr<int> const from_nullptr = nullptr;
+	CHECK(from_nullptr.get() == nullptr);
+	CHECK(from_nullptr == nullptr);
+	CHECK(!from_nullptr);
+
+	int* const null = nullptr;
+	offset_ptr<int> const from_null_pointer = null;
+	CHECK(from_null_pointer.get() == nullptr);
+	CHECK(from_null_pointer == from_nullptr);
+
+	offset_ptr<int> const copy = from_null_pointer;
+	CHECK(copy.get() == nullptr);
+
+	offset_ptr<int> ptr = &value;
+	CHECK(ptr.get() == &value);
+	CHECK(ptr != nullptr);
+	CHECK(static_cast<bool>(ptr));
+
+	ptr = nullptr;
+	CHECK(ptr.get() == nullptr);
+
+	ptr = &value;
+	ptr = null;
+	CHECK(ptr.get() == nullptr);
+
+	ptr = &value;
+	ptr = copy;
+	CHECK(ptr.get() == nullptr);
+
+	offset_ptr<int const> converted = from_nullptr;
+	CHECK(converted.get() == nullptr);
+	converted = offset_ptr<int>(&value);
+	CHECK(converted.get() == &value);
+	converted = from_nullptr;
+	CHECK(converted.get() == nullptr);
+}
+
+TEST_CASE("offset_ptr arithmetic", "[offset_ptr]")
+{
+	int array[4] = { 10, 11, 12, 13 };
+
+	offset_ptr<int> ptr = &array[1];
+	CHECK(*ptr == 11);
+	CHECK(ptr[1] == 12);
+	CHECK(ptr + 2 == &array[3]);
+	CHECK(2 + ptr == &array[3]);
+	CHECK(ptr - 1 == &array[0]);
+
+	ptr += 2;
+	CHECK(ptr.get() == &array[3]);
+	ptr -= 3;
+	CHECK(ptr.get() == &array[0]);
+
+	offset_ptr<int> const other = &array[2];
+	CHECK(other - ptr == 2);
+	CHECK(other - &array[0] == 2);
+	CHECK(&array[3] - other == 1);
+	CHECK(ptr < other);
+	CHECK(ptr != other);
+}
+
+struct self_referencing
+{
+	offset_ptr<self_referencing> next;
+};
+
+TEST_CASE("offset_ptr can point to itself", "[offset_ptr]")
+{
+	// E.g. a circular list of one element.
+	self_referencing node;
+	node.next = &node;
+	CHECK(node.next.get() == &node);
+	CHECK(node.next != nullptr);
+}
+
 } // namespace

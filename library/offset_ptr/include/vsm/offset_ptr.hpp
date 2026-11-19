@@ -19,13 +19,18 @@ struct prop_cv_traits;
 template<typename T, std::integral Offset = ptrdiff_t>
 class offset_ptr
 {
+	// Null is encoded as 1 rather than 0, because 0 is the offset of a pointer to the offset_ptr's
+	// own address (e.g. an object whose first member points back to the object). Offset 1 points
+	// into the offset_ptr's own storage, where no T can be, unless the offset is a single byte.
+	static constexpr Offset null_offset = 1;
+
 	Offset m_offset;
 
 public:
 	offset_ptr() = default;
 
 	offset_ptr(decltype(nullptr)) noexcept
-		: m_offset(0)
+		: m_offset(null_offset)
 	{
 	}
 
@@ -48,7 +53,7 @@ public:
 
 	offset_ptr& operator=(decltype(nullptr)) & noexcept
 	{
-		m_offset = 0;
+		m_offset = null_offset;
 		return *this;
 	}
 
@@ -75,7 +80,7 @@ public:
 
 	[[nodiscard]] T* get() const noexcept
 	{
-		if (m_offset == 0)
+		if (m_offset == null_offset)
 		{
 			return nullptr;
 		}
@@ -86,7 +91,7 @@ public:
 
 	[[nodiscard]] std::add_lvalue_reference_t<T> operator*() const
 	{
-		vsm_assert(m_offset != 0);
+		vsm_assert(m_offset != null_offset);
 
 		return *reinterpret_cast<T*>(
 			reinterpret_cast<uintptr_t>(this) + static_cast<uintptr_t>(m_offset));
@@ -94,7 +99,7 @@ public:
 
 	[[nodiscard]] T* operator->() const
 	{
-		vsm_assert(m_offset != 0);
+		vsm_assert(m_offset != null_offset);
 
 		return reinterpret_cast<T*>(
 			reinterpret_cast<uintptr_t>(this) + static_cast<uintptr_t>(m_offset));
@@ -102,7 +107,7 @@ public:
 
 	[[nodiscard]] std::add_lvalue_reference_t<T> operator[](ptrdiff_t const offset) const
 	{
-		vsm_assert(m_offset != 0);
+		vsm_assert(m_offset != null_offset);
 
 		return reinterpret_cast<T*>(
 			reinterpret_cast<uintptr_t>(this) + static_cast<uintptr_t>(m_offset))[offset];
@@ -111,39 +116,33 @@ public:
 
 	offset_ptr& operator+=(ptrdiff_t const offset) &
 	{
-		vsm_assert(m_offset != 0);
+		vsm_assert(m_offset != null_offset);
 		m_offset = get_offset(get() + offset);
 		return *this;
 	}
 
 	offset_ptr& operator-=(ptrdiff_t const offset) &
 	{
-		vsm_assert(m_offset != 0);
+		vsm_assert(m_offset != null_offset);
 		m_offset = get_offset(get() - offset);
 		return *this;
 	}
 
 	[[nodiscard]] friend T* operator+(offset_ptr const& ptr, ptrdiff_t const offset)
 	{
-		vsm_assert(ptr.m_offset != 0);
+		vsm_assert(ptr.m_offset != null_offset);
 		return ptr.get() + offset;
 	}
 
 	[[nodiscard]] friend T* operator+(ptrdiff_t const offset, offset_ptr const& ptr)
 	{
-		vsm_assert(ptr.m_offset != 0);
+		vsm_assert(ptr.m_offset != null_offset);
 		return ptr.get() + offset;
 	}
 
 	[[nodiscard]] friend T* operator-(offset_ptr const& ptr, ptrdiff_t const offset)
 	{
-		vsm_assert(ptr.m_offset != 0);
-		return ptr.get() - offset;
-	}
-
-	[[nodiscard]] friend T* operator-(ptrdiff_t const offset, offset_ptr const& ptr)
-	{
-		vsm_assert(ptr.m_offset != 0);
+		vsm_assert(ptr.m_offset != null_offset);
 		return ptr.get() - offset;
 	}
 
@@ -164,7 +163,7 @@ public:
 
 	[[nodiscard]] explicit operator bool() const
 	{
-		return m_offset != 0;
+		return m_offset != null_offset;
 	}
 
 	[[nodiscard]] friend bool operator==(offset_ptr const& lhs, offset_ptr const& rhs)
@@ -174,7 +173,7 @@ public:
 
 	[[nodiscard]] friend bool operator==(offset_ptr const& ptr, decltype(nullptr))
 	{
-		return ptr.m_offset == 0;
+		return ptr.m_offset == null_offset;
 	}
 
 	[[nodiscard]] friend auto operator<=>(offset_ptr const& lhs, offset_ptr const& rhs)
@@ -185,9 +184,14 @@ public:
 private:
 	[[nodiscard]] Offset get_offset(T* const that) const
 	{
+		if constexpr (sizeof(Offset) == 1)
+		{
+			static_assert(alignof(T) > 1, "A single byte offset_ptr requires alignof(T) > 1.");
+		}
+
 		if (that == nullptr)
 		{
-			return 0;
+			return null_offset;
 		}
 
 		intptr_t const offset = static_cast<intptr_t>(
