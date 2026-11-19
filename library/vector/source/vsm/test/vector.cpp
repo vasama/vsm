@@ -1,5 +1,6 @@
 #include <vsm/vector.hpp>
 
+#include <vsm/testing/allocator.hpp>
 #include <vsm/testing/instance_counter.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -476,6 +477,17 @@ TEMPLATE_LIST_TEST_CASE("vector can be shrunk to fit", "[container][vector]", ve
 		}
 
 		REQUIRE(vec.capacity() == std::max(new_size, default_capacity));
+
+		// The vector is in the same state as one which never held elements.
+		REQUIRE(is_local(vec) == expect_local<TestType>(new_size));
+		if (vec.capacity() == 0)
+		{
+			REQUIRE(vec.data() == nullptr);
+		}
+
+		vec.push_back(new_size);
+		REQUIRE(vec.size() == new_size + 1);
+		REQUIRE(vec[new_size].value == new_size);
 	}
 	REQUIRE(instance_count.empty());
 }
@@ -973,6 +985,380 @@ TEST_CASE("vector::pop_back_value leaves the element in place when the move thro
 		REQUIRE(vec.size() == 2);
 		REQUIRE(std::ranges::equal(values(vec), std::vector<size_t>{ 0, 1 }));
 		REQUIRE(instance_count.count() == 3);
+	}
+	REQUIRE(instance_count.empty());
+}
+
+namespace {
+
+// A bump allocator over a fixed buffer, which can resize its most recent allocation in place.
+struct arena
+{
+	static constexpr size_t alignment = alignof(std::max_align_t);
+
+	alignas(alignment) std::byte storage[4096];
+	std::byte* pos = storage;
+	std::byte* last = nullptr;
+
+	size_t allocations = 0;
+	size_t resizes = 0;
+	size_t deallocations = 0;
+
+	static size_t align(size_t const size)
+	{
+		return (size + alignment - 1) & ~(alignment - 1);
+	}
+
+	[[nodiscard]] size_t available(std::byte* const from) const
+	{
+		return static_cast<size_t>(storage + sizeof(storage) - from);
+	}
+};
+
+struct arena_allocator
+{
+	arena* m_arena;
+
+	[[nodiscard]] allocation allocate(size_t const min_size, size_t) const noexcept
+	{
+		arena& a = *m_arena;
+
+		if (arena::align(min_size) > a.available(a.pos))
+		{
+			return allocation(nullptr);
+		}
+
+		a.last = a.pos;
+		a.pos += arena::align(min_size);
+		++a.allocations;
+
+		return allocation(a.last, min_size);
+	}
+
+	[[nodiscard]] size_t resize(
+		allocation const allocation,
+		size_t const min_size,
+		size_t) const noexcept
+	{
+		arena& a = *m_arena;
+
+		if (allocation.storage != a.last || arena::align(min_size) > a.available(a.last))
+		{
+			return 0;
+		}
+
+		a.pos = a.last + arena::align(min_size);
+		++a.resizes;
+
+		return min_size;
+	}
+
+	void deallocate(allocation) const noexcept
+	{
+		++m_arena->deallocations;
+	}
+};
+static_assert(resizing_allocator<arena_allocator>);
+
+using arena_vector_types = std::tuple
+<
+	small_vector<trivial, 0, arena_allocator>,
+	small_vector<trivial, 4, arena_allocator>,
+	small_vector<non_trivial, 0, arena_allocator>,
+	small_vector<non_trivial, 4, arena_allocator>
+>;
+
+} // namespace
+
+TEMPLATE_LIST_TEST_CASE(
+	"vector grows in place when the allocator can resize its allocation",
+	"[container][vector]",
+	arena_vector_types)
+{
+	using vector_type = TestType;
+
+	test::scoped_count const instance_count;
+	arena a;
+	size_t other_allocations = 0;
+	{
+		vector_type vec(arena_allocator{ &a });
+
+		// Grow out of the local storage, if any, and fill the heap storage.
+		while (vec.size() <= local_capacity_v<vector_type>)
+		{
+			vec.push_back(vec.size());
+		}
+		REQUIRE(!is_local(vec));
+		while (vec.size() < vec.capacity())
+		{
+			vec.push_back(vec.size());
+		}
+
+		REQUIRE(a.allocations == 1);
+		REQUIRE(a.resizes == 0);
+
+		auto const* const data = vec.data();
+		size_t const size = vec.size();
+		size_t const capacity = vec.capacity();
+
+		SECTION("push_back")
+		{
+			vec.push_back(size);
+
+			REQUIRE(a.resizes == 1);
+			REQUIRE(vec.data() == data);
+			REQUIRE(vec.capacity() > capacity);
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), size + 1)));
+		}
+
+		SECTION("insert at the front")
+		{
+			vec.insert(vec.begin(), size);
+
+			REQUIRE(a.resizes == 1);
+			REQUIRE(vec.data() == data);
+			REQUIRE(vec.capacity() > capacity);
+			REQUIRE(vec[0].value == size);
+			REQUIRE(std::ranges::equal(
+				values(vec) | std::views::drop(1),
+				std::views::iota(size_t(0), size)));
+		}
+
+		SECTION("reserve")
+		{
+			vec.reserve(capacity + 10);
+
+			REQUIRE(a.resizes == 1);
+			REQUIRE(vec.data() == data);
+			REQUIRE(vec.capacity() >= capacity + 10);
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), size)));
+		}
+
+		SECTION("clear, then reserve")
+		{
+			vec.clear();
+			vec.reserve(capacity + 10);
+
+			REQUIRE(a.resizes == 1);
+			REQUIRE(vec.data() == data);
+			REQUIRE(vec.capacity() >= capacity + 10);
+			REQUIRE(vec.empty());
+		}
+
+		SECTION("the allocation cannot be resized")
+		{
+			// Another allocation after the vector's prevents resizing it in place.
+			(void)arena_allocator{ &a }.allocate(1, 1);
+			++other_allocations;
+
+			vec.push_back(size);
+
+			REQUIRE(a.resizes == 0);
+			REQUIRE(a.allocations == 3);
+			REQUIRE(a.deallocations == 1);
+			REQUIRE(vec.data() != data);
+			REQUIRE(vec.capacity() > capacity);
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), size + 1)));
+		}
+
+		REQUIRE(a.allocations - a.deallocations == 1 + other_allocations);
+	}
+	REQUIRE(a.allocations - a.deallocations == other_allocations);
+	REQUIRE(instance_count.empty());
+}
+
+namespace {
+
+using test_allocator_vector_types = std::tuple
+<
+	small_vector<trivial, 0, test::allocator>,
+	small_vector<trivial, 4, test::allocator>,
+	small_vector<non_trivial, 0, test::allocator>,
+	small_vector<non_trivial, 4, test::allocator>
+>;
+
+} // namespace
+
+TEMPLATE_LIST_TEST_CASE(
+	"growing an empty vector with heap storage frees the previous storage",
+	"[container][vector]",
+	test_allocator_vector_types)
+{
+	using vector_type = TestType;
+	size_t const local_capacity = local_capacity_v<vector_type>;
+
+	test::scoped_count const instance_count;
+	test::allocation_scope const scope;
+	{
+		vector_type vec;
+
+		SECTION("reserve twice")
+		{
+			vec.reserve(local_capacity + 10);
+			vec.reserve(local_capacity + 100);
+			REQUIRE(vec.capacity() >= local_capacity + 100);
+		}
+
+		SECTION("clear, then reserve")
+		{
+			for (size_t i = 0; i <= local_capacity; ++i)
+			{
+				vec.push_back(i);
+			}
+			vec.clear();
+			vec.reserve(vec.capacity() + 100);
+		}
+
+		SECTION("pop_back to empty, then push_back past the capacity")
+		{
+			for (size_t i = 0; i <= local_capacity; ++i)
+			{
+				vec.push_back(i);
+			}
+			vec.pop_back(vec.size());
+
+			size_t const capacity = vec.capacity();
+			for (size_t i = 0; i <= capacity; ++i)
+			{
+				vec.push_back(i);
+			}
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), capacity + 1)));
+		}
+
+		REQUIRE(!is_local(vec));
+		REQUIRE(scope.get_allocation_count() == 1);
+	}
+	REQUIRE(scope.get_allocation_count() == 0);
+	REQUIRE(instance_count.empty());
+}
+
+namespace {
+
+template<size_t Alignment>
+struct alignas(Alignment) aligned_element
+{
+	size_t value;
+
+	aligned_element(size_t const value)
+		: value(value)
+	{
+	}
+};
+
+// A pointer-sized allocator, which forwards to new_allocator.
+struct pointer_sized_allocator
+{
+	static constexpr bool is_always_equal = true;
+	static constexpr bool is_propagatable = true;
+
+	void* unused = nullptr;
+
+	[[nodiscard]] allocation allocate(size_t const min_size, size_t const max_size) const noexcept
+	{
+		return new_allocator().allocate(min_size, max_size);
+	}
+
+	void deallocate(allocation const allocation) const noexcept
+	{
+		new_allocator().deallocate(allocation);
+	}
+};
+
+template<typename Vector>
+void check_layout()
+{
+	using element_type = typename Vector::value_type;
+
+	Vector vec;
+	for (size_t i = 0; i <= local_capacity_v<Vector> + 1; ++i)
+	{
+		vec.push_back(i);
+		REQUIRE(reinterpret_cast<std::uintptr_t>(vec.data()) % alignof(element_type) == 0);
+		REQUIRE(is_local(vec) == expect_local<Vector>(vec.size()));
+	}
+	REQUIRE(std::ranges::equal(
+		values(vec),
+		std::views::iota(size_t(0), local_capacity_v<Vector> + 2)));
+}
+
+} // namespace
+
+TEST_CASE("vector adds layout padding only where needed", "[container][vector]")
+{
+	// An empty allocator takes no space.
+	static_assert(sizeof(vector<int>) == 24);
+	static_assert(sizeof(small_vector<int, 4>) == 32);
+	static_assert(sizeof(small_vector<char, 3>) == 24);
+
+	// A pointer-sized allocator needs no padding either.
+	static_assert(sizeof(vector<int, arena_allocator>) == 32);
+	static_assert(sizeof(small_vector<int, 4, arena_allocator>) == 40);
+
+	// The layout itself is checked by static assertions in small_vector.
+	check_layout<small_vector<aligned_element<16>, 0>>();
+	check_layout<small_vector<aligned_element<16>, 1>>();
+	check_layout<small_vector<aligned_element<16>, 0, pointer_sized_allocator>>();
+
+	// The vector's members end 8 bytes past an alignment boundary of the elements.
+	check_layout<small_vector<aligned_element<16>, 1, pointer_sized_allocator>>();
+	check_layout<small_vector<aligned_element<16>, 3, pointer_sized_allocator>>();
+}
+
+
+TEMPLATE_LIST_TEST_CASE(
+	"growing a vector that is not full allocates for its new size",
+	"[container][vector]",
+	vector_types)
+{
+	using vector_type = TestType;
+
+	test::scoped_count const instance_count;
+	{
+		vector_type vec;
+		vec.reserve(local_capacity_v<vector_type> + 10);
+		size_t const capacity = vec.capacity();
+		REQUIRE(capacity == local_capacity_v<vector_type> + 10);
+
+		vec.push_back(size_t(0));
+		vec.push_back(size_t(1));
+
+		// The new capacity is the new size, or one and a half times the old capacity if larger.
+		auto const expected_capacity = [&](size_t const new_size)
+		{
+			return std::max(capacity * 3 / 2, new_size);
+		};
+
+		SECTION("reserve")
+		{
+			vec.reserve(capacity + 100);
+			REQUIRE(vec.capacity() == expected_capacity(capacity + 100));
+		}
+
+		SECTION("resize")
+		{
+			vec.resize(capacity + 50);
+			REQUIRE(vec.capacity() == expected_capacity(capacity + 50));
+		}
+
+		SECTION("insert")
+		{
+			vec.insert_default(vec.end(), capacity + 50 - vec.size());
+			REQUIRE(vec.size() == capacity + 50);
+			REQUIRE(vec.capacity() == expected_capacity(capacity + 50));
+		}
+
+		SECTION("push_back when full")
+		{
+			while (vec.size() < capacity)
+			{
+				vec.push_back(vec.size());
+			}
+			vec.push_back(vec.size());
+			REQUIRE(vec.capacity() == expected_capacity(capacity + 1));
+		}
+
+		REQUIRE(vec[0].value == 0);
+		REQUIRE(vec[1].value == 1);
 	}
 	REQUIRE(instance_count.empty());
 }

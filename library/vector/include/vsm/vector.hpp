@@ -21,6 +21,12 @@ class small_vector;
 
 namespace detail {
 
+// The number of bytes needed after size bytes to reach a multiple of alignment.
+consteval size_t _vector_padding_size(size_t const size, size_t const alignment)
+{
+	return (alignment - size % alignment) % alignment;
+}
+
 template<size_t Size>
 struct _vector_padding
 {
@@ -33,10 +39,7 @@ struct _vector_padding<0>
 };
 
 template<typename T, size_t Alignment>
-using _vector_padding_before = _vector_padding<Alignment - sizeof(T) % Alignment>;
-
-template<typename T1, typename T2, size_t Alignment>
-using _vector_padding_between = _vector_padding<Alignment - (sizeof(T1) + sizeof(T2)) % Alignment>;
+using _vector_padding_before = _vector_padding<_vector_padding_size(sizeof(T), Alignment)>;
 
 struct _vector_size
 {
@@ -105,9 +108,12 @@ struct _vector_allocator
 template<typename A>
 struct _vector_base
 	: _vector_allocator<A>
-	, _vector_padding_between<A, _vector, std::max(alignof(A), alignof(_vector))>
 	, _vector
 {
+	// The storage must be laid out directly after _vector. An over-aligned allocator would
+	// interfere with this placement due to the introduction of additional padding.
+	static_assert(alignof(A) <= alignof(_vector), "over-aligned allocators are not supported");
+
 	using _vector_allocator<A>::_vector_allocator;
 };
 
@@ -211,7 +217,7 @@ void _vector_modify_annotation(
 
 inline bool _vector_has_ptr(_vector const& vector)
 {
-	return vector.m_size != 0 && !vector.m_is_local;
+	return !vector.m_is_local && vector.m_capacity != 0;
 }
 
 template<typename T, typename A>
@@ -231,14 +237,14 @@ T* _vector_allocate(_vector_base<A>& vector, size_t& new_capacity)
 template<typename T, typename A>
 T* _vector_reserve_at(_vector_base<A>& vector, size_t const index, size_t const count)
 {
+	size_t const old_size = vector.m_size;
+	size_t const new_size = vector.m_size + count;
+
 	size_t const old_capacity = vector.m_capacity;
-	size_t /* */ new_capacity = std::max(old_capacity * 3 / 2, old_capacity + count);
+	size_t /* */ new_capacity = std::max(old_capacity * 3 / 2, new_size);
 
 	size_t const old_allocation_size = old_capacity * sizeof(T);
 	size_t const min_allocation_size = new_capacity * sizeof(T);
-
-	size_t const old_size = vector.m_size;
-	size_t const new_size = vector.m_size + count;
 
 	T* const old_ptr = vector.template _get_ptr<T>();
 	T* const old_pos = old_ptr + index;
@@ -257,24 +263,18 @@ T* _vector_reserve_at(_vector_base<A>& vector, size_t const index, size_t const 
 			{
 				new_capacity = new_allocation_size / sizeof(T);
 
-				T* const new_end = old_ptr + new_size;
-
-				vsm_vector_annotate(
-					apply,
-					old_ptr,
-					old_ptr + new_capacity,
-					old_end,
-					new_end);
+				vsm_vector_annotate(remove, vector);
 
 				if (index != old_size)
 				{
 					vsm::uninitialized_relocate_backward(
 						old_pos,
 						old_end,
-						new_end);
+						old_ptr + new_size);
 				}
 
 				vector._set(new_capacity, false);
+				vsm_vector_annotate(create, vector);
 
 				return old_pos;
 			}
@@ -333,12 +333,21 @@ void _vector_shrink_to_fit(_vector_base<A>& vector, size_t const storage_capacit
 			old_ptr + vector.m_size,
 			new_ptr);
 
-		vector._set(storage_capacity, true);
+		vector._set(storage_capacity, storage_capacity != 0);
+
+		if (storage_capacity == 0)
+		{
+			vector.template _set_storage_ptr<T>(nullptr);
+		}
+
 		vsm_vector_annotate(create, vector);
 	}
 	else
 	{
 		// TODO: Implement vector::shrink_to_fit using in-place resizing.
+		//       This requires more feedback from the allocator:
+		//       * Did the resize fail because no smaller allocation can be dispensed, or
+		//       * did the resize fail because this particular allocation cannot be shrunk?
 
 		size_t new_capacity = vector.m_size;
 		T* const new_ptr = detail::_vector_allocate<T>(vector, new_capacity);
@@ -696,6 +705,12 @@ void _vector_swap(_vector_base<A>& lhs, _vector_base<A>& rhs)
 template<typename T, allocator Allocator>
 class small_vector_base : detail::_vector_base<Allocator>
 {
+	// Due to lack of alignment support in the allocator interface, over-aligned element types are
+	// not yet supported.
+	static_assert(
+		alignof(T) <= alignof(std::max_align_t),
+		"over-aligned elements are not yet supported");
+
 public:
 	using value_type                    = T;
 	using allocator_type                = Allocator;
@@ -1606,6 +1621,11 @@ private:
 		using base_type = detail::_vector_base<Allocator>;
 
 		static_assert(offsetof(base_type, m_allocator) == 0);
+		static_assert(offsetof(detail::_vector, m_size) == 0);
+
+		// _vector finds the storage directly after itself, so it must end where base_type ends.
+		static_assert(offsetof(base_type, m_size) + sizeof(detail::_vector) == sizeof(base_type));
+
 		constexpr size_t storage_offset = offsetof(small_vector, m_allocator) + sizeof(base_type);
 		static_assert(storage_offset == offsetof(small_vector, m_storage_ptr));
 
