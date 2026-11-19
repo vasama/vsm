@@ -142,4 +142,68 @@ TEST_CASE("vsm_try", "[result][try]")
 	}
 }
 
+TEST_CASE("as_result and as_error_code convert between error codes and results", "[result]")
+{
+	std::error_code const error = make_error_code(std::errc::invalid_argument);
+	CHECK(error.value() == static_cast<int>(std::errc::invalid_argument));
+	CHECK(error.category() == std::generic_category());
+	CHECK(error == std::errc::invalid_argument);
+
+	result<void> const success = as_result(std::error_code());
+	CHECK(success.has_value());
+	CHECK(!as_error_code(success));
+
+	result<void> const failure = as_result(error);
+	REQUIRE(!failure.has_value());
+	CHECK(failure.error() == error);
+	CHECK(as_error_code(failure) == error);
+}
+
+TEST_CASE("discard_value", "[result]")
+{
+	std::error_code const error = make_error_code(std::errc::invalid_argument);
+
+	result<int> const success = 42;
+	CHECK(discard_value(success).has_value());
+
+	result<int> const failure(result_error, error);
+	result<void> const discarded = discard_value(failure);
+	REQUIRE(!discarded.has_value());
+	CHECK(discarded.error() == error);
+}
+
+TEST_CASE("assign_value", "[result]")
+{
+	std::error_code const error = make_error_code(std::errc::invalid_argument);
+	int target = 0;
+
+	SECTION("rvalue success")
+	{
+		CHECK(assign_value(target, result<int>(42)).has_value());
+		CHECK(target == 42);
+	}
+
+	SECTION("lvalue success")
+	{
+		result<int> const r = 42;
+		CHECK(assign_value(target, r).has_value());
+		CHECK(target == 42);
+	}
+
+	SECTION("failure")
+	{
+		result<void> const r = assign_value(target, result<int>(result_error, error));
+		REQUIRE(!r.has_value());
+		CHECK(r.error() == error);
+		CHECK(target == 0);
+	}
+}
+
+TEST_CASE("assume_success", "[result]")
+{
+	result<int> r = 42;
+	CHECK(assume_success(r) == 42);
+	CHECK(assume_success(result<int>(43)) == 43);
+}
+
 } // namespace

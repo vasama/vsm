@@ -104,7 +104,9 @@ template<typename Expected>
 template<typename Target, typename Expected>
 	requires
 		instance_of<remove_cvref_t<Expected>, expected> &&
-		std::assignable_from<Target&, vsm::copy_cvref_t<Expected, typename Expected::value_type>>
+		std::assignable_from<
+			Target&,
+			vsm::copy_cvref_t<Expected, typename remove_cvref_t<Expected>::value_type>>
 [[nodiscard]] expected<void, typename remove_cvref_t<Expected>::error_type> assign_value(
 	Target& target,
 	Expected&& expected)
@@ -120,12 +122,6 @@ template<typename Target, typename Expected>
 
 	return {};
 }
-
-[[nodiscard]] inline std::error_code make_error_code(std::errc const e)
-{
-	return std::error_code(static_cast<int>(e), std::generic_category());
-}
-
 
 template<typename T>
 class success
