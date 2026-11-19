@@ -17,7 +17,7 @@ struct _any_traits<R(Ps...){left(cv + ref)}{left(noexcept)}>
 	using function_type = R(void const*, Ps...){left(noexcept)};
 
 	template<typename Transform, typename T, typename F>
-	static R invoke(void const* const context, Ps... args)
+	static R invoke(void const* const context, Ps... args){left(noexcept)}
 	{{
 		return F::invoke(
 			const_cast<T{left(cv)}{ref_view}>(
@@ -43,5 +43,4 @@ if __name__ == "__main__":
 	print("#if 1 // auto-generated")
 	cv("")
 	cv("noexcept")
-	cv("")
 	print("#endif // auto-generated")

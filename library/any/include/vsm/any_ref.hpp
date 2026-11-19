@@ -100,6 +100,7 @@ public:
 	template<typename F, typename... Args>
 		requires detail::_any_call_constraint<F, int&, Args...>
 	[[nodiscard]] detail::_any_traits_for<F>::return_type invoke(Args&&... args) const
+		noexcept(detail::_any_call_is_nothrow_v<F, int&, Args...>)
 	{
 		return static_cast<typename detail::_any_traits_for<F>::function_type*>(
 			m_functions[index_in_pack_v<F, Functions...>])(

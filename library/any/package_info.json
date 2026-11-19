@@ -11,6 +11,11 @@
 		{
 			"package": "vsm.pointer_tagging",
 			"version": "0.1"
+		},
+		{
+			"package": "vsm.testing.core",
+			"version": "0.1",
+			"configs": "test-library"
 		}
 	]
 }

@@ -177,7 +177,7 @@ struct _any_traits<R(Ps...) noexcept>
 	using function_type = R(void const*, Ps...) noexcept;
 
 	template<typename Transform, typename T, typename F>
-	static R invoke(void const* const context, Ps... args)
+	static R invoke(void const* const context, Ps... args) noexcept
 	{
 		return F::invoke(
 			const_cast<T&>(
@@ -199,7 +199,7 @@ struct _any_traits<R(Ps...) & noexcept>
 	using function_type = R(void const*, Ps...) noexcept;
 
 	template<typename Transform, typename T, typename F>
-	static R invoke(void const* const context, Ps... args)
+	static R invoke(void const* const context, Ps... args) noexcept
 	{
 		return F::invoke(
 			const_cast<T&>(
@@ -221,7 +221,7 @@ struct _any_traits<R(Ps...) && noexcept>
 	using function_type = R(void const*, Ps...) noexcept;
 
 	template<typename Transform, typename T, typename F>
-	static R invoke(void const* const context, Ps... args)
+	static R invoke(void const* const context, Ps... args) noexcept
 	{
 		return F::invoke(
 			const_cast<T&&>(
@@ -243,7 +243,7 @@ struct _any_traits<R(Ps...) const noexcept>
 	using function_type = R(void const*, Ps...) noexcept;
 
 	template<typename Transform, typename T, typename F>
-	static R invoke(void const* const context, Ps... args)
+	static R invoke(void const* const context, Ps... args) noexcept
 	{
 		return F::invoke(
 			const_cast<T const&>(
@@ -265,7 +265,7 @@ struct _any_traits<R(Ps...) const& noexcept>
 	using function_type = R(void const*, Ps...) noexcept;
 
 	template<typename Transform, typename T, typename F>
-	static R invoke(void const* const context, Ps... args)
+	static R invoke(void const* const context, Ps... args) noexcept
 	{
 		return F::invoke(
 			const_cast<T const&>(
@@ -287,7 +287,7 @@ struct _any_traits<R(Ps...) const&& noexcept>
 	using function_type = R(void const*, Ps...) noexcept;
 
 	template<typename Transform, typename T, typename F>
-	static R invoke(void const* const context, Ps... args)
+	static R invoke(void const* const context, Ps... args) noexcept
 	{
 		return F::invoke(
 			const_cast<T const&&>(

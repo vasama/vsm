@@ -26,4 +26,7 @@ vsm_add_library(
 		source/vsm/test/any_ref.cpp
 		source/vsm/test/any.cpp
 		source/vsm/test/inplace_any.cpp
+
+	TEST_LINK_LIBRARIES
+		vsm::testing::core
 )
