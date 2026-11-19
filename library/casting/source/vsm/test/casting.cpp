@@ -2,6 +2,9 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <exception>
+#include <memory>
+
 using namespace vsm;
 
 namespace {
@@ -13,6 +16,7 @@ protected:
 	{
 		circle,
 		rectangle,
+		square,
 	};
 
 private:
@@ -64,6 +68,23 @@ public:
 	static bool is(casting::member_t, shape const& shape)
 	{
 		return get_kind(shape) == kind::rectangle;
+	}
+};
+
+// Implements try_cast instead of is.
+class square : public shape
+{
+public:
+	square()
+		: shape(kind::square)
+	{
+	}
+
+	static square const* try_cast(casting::member_t, shape const& shape)
+	{
+		return get_kind(shape) == kind::square
+			? static_cast<square const*>(&shape)
+			: nullptr;
 	}
 };
 
@@ -127,6 +148,76 @@ TEST_CASE("casting - shapes", "[casting]")
 			}
 		}
 	}
+}
+
+TEST_CASE("casting - null pointers", "[casting]")
+{
+	shape* const p = nullptr;
+
+	CHECK(!is<circle>(p));
+
+	std::same_as<circle*> auto const q = cast<circle>(p);
+	CHECK(q == nullptr);
+
+	std::same_as<circle*> auto const t = try_cast<circle>(p);
+	CHECK(t == nullptr);
+
+	std::shared_ptr<shape> const sp;
+	CHECK(!is<circle>(sp));
+	CHECK(cast<circle>(sp) == nullptr);
+	CHECK(try_cast<circle>(sp) == nullptr);
+}
+
+TEST_CASE("casting - shared_ptr", "[casting]")
+{
+	std::shared_ptr<shape> const sp = std::make_shared<circle>();
+
+	CHECK(is<circle>(sp));
+
+	std::same_as<std::shared_ptr<circle>> auto const q = cast<circle>(sp);
+	CHECK(q.get() == static_cast<circle*>(sp.get()));
+	CHECK(q.use_count() == 2);
+
+	CHECK(try_cast<rectangle>(sp) == nullptr);
+}
+
+TEST_CASE("casting - references", "[casting]")
+{
+	circle c;
+	shape& s = c;
+
+	std::same_as<circle&> decltype(auto) q = cast<circle>(s);
+	CHECK(&q == &c);
+
+	std::same_as<circle&> decltype(auto) tc = try_cast<circle>(s);
+	CHECK(&tc == &c);
+
+	square sq;
+	shape& s2 = sq;
+
+	CHECK(is<square>(s2));
+	CHECK(!is<square>(s));
+
+	std::same_as<square&> decltype(auto) t = try_cast<square>(s2);
+	CHECK(&t == &sq);
+
+	std::same_as<square const&> decltype(auto) ct = try_cast<square>(static_cast<shape const&>(s2));
+	CHECK(&ct == &sq);
+
+	CHECK_THROWS_AS((void)try_cast<square>(s), casting::bad_cast);
+	CHECK_THROWS_AS((void)try_cast<circle>(s2), casting::bad_cast);
+}
+
+TEST_CASE("casting - bad_cast is a std::exception", "[casting]")
+{
+	circle c;
+	shape& s = c;
+
+	CHECK(std::is_base_of_v<std::exception, casting::bad_cast>);
+
+	CHECK(std::is_convertible_v<casting::bad_cast*, std::exception*>);
+	CHECK_THROWS_AS((void)try_cast<square>(s), std::exception);
+	CHECK_THROWS_WITH((void)try_cast<square>(s), "the requested type cast was not valid");
 }
 
 } // namespace

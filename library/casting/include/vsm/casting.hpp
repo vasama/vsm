@@ -114,11 +114,28 @@ concept _has_member_cast = requires (From const& from) { member_t::cast<To>(from
 template<typename To, typename From>
 concept _has_member_try_cast = requires (From const& from) { member_t::try_cast<To>(from); };
 
+template<typename To, typename From>
+constexpr To const* _try_cast(From const& from)
+{
+	if constexpr (requires { try_cast_traits<To, From>::try_cast(from); })
+	{
+		return try_cast_traits<To, From>::try_cast(from);
+	}
+	else
+	{
+		static_assert(
+			requires { cast_traits<To, From>::cast(from); },
+			"Type implements is but neither cast nor try_cast.");
+
+		return is_traits<To, From>::test(from) ? cast_traits<To, From>::cast(from) : nullptr;
+	}
+}
+
 } // namespace detail
 
 template<non_cvref To, non_cvref From>
-[[nodiscard]] constexpr bool is(From const& from)
 	requires detail::_castable<To, From>
+[[nodiscard]] constexpr bool is(From const& from)
 {
 	return is_traits<To, From>::test(*std::addressof(from));
 }
@@ -137,8 +154,8 @@ template<non_cvref To, non_cvref From>
 
 
 template<non_cvref To, typename From>
-[[nodiscard]] constexpr copy_cvref_t<From&&, To> cast(From&& from)
 	requires detail::_castable<To, remove_cvref_t<From>>
+[[nodiscard]] constexpr copy_cvref_t<From&&, To> cast(From&& from)
 {
 	using from_type = remove_cvref_t<From>;
 	using to_element_type = copy_cv_t<remove_ref_t<From>, To>;
@@ -153,8 +170,8 @@ template<non_cvref To, typename From>
 }
 
 template<non_cvref To, typename From>
-[[nodiscard]] constexpr auto cast(From&& p_from)
 	requires detail::_castable_pointer<To, remove_cvref_t<From>>
+[[nodiscard]] constexpr auto cast(From&& p_from)
 {
 	using pointer_traits = std::pointer_traits<remove_cvref_t<From>>;
 	using from_element_type = typename pointer_traits::element_type;
@@ -182,19 +199,23 @@ template<non_cvref To, typename From>
 }
 
 
-class bad_cast : std::exception
+class bad_cast : public std::exception
 {
+public:
+	[[nodiscard]] char const* what() const noexcept override
+	{
+		return "the requested type cast was not valid";
+	}
 };
 
 template<non_cvref To, typename From>
-[[nodiscard]] constexpr copy_cvref_t<From&&, To> try_cast(From&& from)
 	requires detail::_castable<To, remove_cvref_t<From>>
+[[nodiscard]] constexpr copy_cvref_t<From&&, To> try_cast(From&& from)
 {
 	using from_type = remove_cvref_t<From>;
 	using to_element_type = copy_cv_t<remove_ref_t<From>, To>;
-	using traits_type = try_cast_traits<To, from_type>;
 
-	if (To const* const p_to = traits_type::try_cast(static_cast<from_type const&>(from)))
+	if (To const* const p_to = detail::_try_cast<To>(static_cast<from_type const&>(from)))
 	{
 		return static_cast<copy_cvref_t<From&&, To>>(const_cast<to_element_type&>(*p_to));
 	}
@@ -203,8 +224,8 @@ template<non_cvref To, typename From>
 }
 
 template<non_cvref To, typename From>
-[[nodiscard]] constexpr auto try_cast(From&& p_from)
 	requires detail::_castable_pointer<To, remove_cvref_t<From>>
+[[nodiscard]] constexpr auto try_cast(From&& p_from)
 {
 	using pointer_traits = std::pointer_traits<remove_cvref_t<From>>;
 	using from_element_type = typename pointer_traits::element_type;
@@ -217,29 +238,11 @@ template<non_cvref To, typename From>
 		from_element_type& from = *std::to_address(static_cast<From const&>(p_from));
 		from_type const& c_from = from;
 
-		if constexpr (requires { try_cast_traits<To, from_type>::try_cast(c_from); })
+		if (To const* const p_to = detail::_try_cast<To>(c_from))
 		{
-			if (To const* const p_to = try_cast_traits<To, from_type>::try_cast(c_from))
-			{
-				return detail::to_pointer<to_ptr_type>(
-					vsm_forward(p_from),
-					const_cast<to_element_type*>(p_to));
-			}
-		}
-		else
-		{
-			static_assert(
-				requires { cast_traits<To, from_type>::cast(c_from); },
-				"Type implements is but neither cast nor try_cast.");
-
-			if (is_traits<To, from_type>::test(c_from))
-			{
-				To const* const p_to = cast_traits<To, from_type>::cast(c_from);
-
-				return detail::to_pointer<to_ptr_type>(
-					vsm_forward(p_from),
-					const_cast<to_element_type*>(p_to));
-			}
+			return detail::to_pointer<to_ptr_type>(
+				vsm_forward(p_from),
+				const_cast<to_element_type*>(p_to));
 		}
 	}
 
