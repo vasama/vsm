@@ -38,6 +38,62 @@ TEST_CASE("atomic_intrusive_ptr: single thread", "[intrusive_ptr][atomic]")
 }
 
 
+TEST_CASE("atomic_intrusive_ptr: null pointers", "[intrusive_ptr][atomic]")
+{
+	struct shared_object : intrusive_refcount, test::counted {};
+
+	test::scoped_count const instance_count;
+	{
+		atomic_intrusive_ptr<shared_object> atomic;
+		CHECK(atomic.load() == nullptr);
+		CHECK(atomic.load_relaxed() == nullptr);
+		CHECK(atomic.get_relaxed() == nullptr);
+
+		atomic_intrusive_ptr<shared_object> const from_null(static_cast<shared_object*>(nullptr));
+		CHECK(from_null.load() == nullptr);
+
+		atomic_intrusive_ptr<shared_object> const from_null_ptr{ intrusive_ptr<shared_object>() };
+		CHECK(from_null_ptr.load() == nullptr);
+
+		shared_object* const shared = new shared_object();
+		atomic.store(intrusive_ptr<shared_object>(shared));
+		CHECK(atomic.load() == shared);
+		CHECK(atomic.get_relaxed() == shared);
+
+		atomic.store(nullptr);
+		CHECK(atomic.load() == nullptr);
+		CHECK(instance_count.empty());
+	}
+	CHECK(instance_count.empty());
+}
+
+TEST_CASE("atomic_intrusive_ptr: relaxed operations", "[intrusive_ptr][atomic]")
+{
+	struct shared_object : intrusive_refcount, test::counted {};
+
+	test::scoped_count const instance_count;
+	{
+		shared_object* const a = new shared_object();
+		shared_object* const b = new shared_object();
+
+		atomic_intrusive_ptr<shared_object> atomic{ intrusive_ptr<shared_object>(a) };
+		CHECK(atomic.load_relaxed() == a);
+
+		intrusive_ptr<shared_object> previous = atomic.exchange_relaxed(intrusive_ptr<shared_object>(b));
+		CHECK(previous == a);
+		CHECK(atomic.load() == b);
+
+		previous = nullptr;
+		CHECK(instance_count.count() == 1);
+
+		atomic.store_relaxed(nullptr);
+		CHECK(atomic.load() == nullptr);
+		CHECK(instance_count.empty());
+	}
+	CHECK(instance_count.empty());
+}
+
+
 struct alignas(64) mt_shared_object : intrusive_refcount
 {
 	std::atomic_flag destroyed;
