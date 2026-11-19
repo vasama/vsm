@@ -139,8 +139,8 @@ struct _function_base
 	template<typename T, typename Q, typename... Args>
 	void construct(Args&&... args)
 	{
-		m_table = &_function_table_v<Q, N, R, Ps...>;
 		::new (m_storage.storage) T(vsm_forward(args)...);
+		m_table = &_function_table_v<Q, N, R, Ps...>;
 	}
 
 	[[nodiscard]] explicit operator bool() const

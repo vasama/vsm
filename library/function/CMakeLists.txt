@@ -28,4 +28,5 @@ vsm_add_library(
 
 	TEST_LINK_LIBRARIES
 		vsm::testing::allocator
+		vsm::testing::core
 )
