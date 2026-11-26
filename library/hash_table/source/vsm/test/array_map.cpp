@@ -287,15 +287,17 @@ TEMPLATE_LIST_TEST_CASE(
 		REQUIRE(map.size() == count);
 
 		// Insertion order is kept.
-		size_t i = 0;
-		for (auto const& element : map)
 		{
-			REQUIRE(i < count);
-			CHECK(element.key == i);
-			CHECK(element.value == value(table, i));
-			++i;
+			size_t i = 0;
+			for (auto const& element : map)
+			{
+				REQUIRE(i < count);
+				CHECK(element.key == i);
+				CHECK(element.value == value(table, i));
+				++i;
+			}
+			REQUIRE(i == count);
 		}
-		REQUIRE(i == count);
 
 		for (size_t i = 0; i < count; ++i)
 		{
