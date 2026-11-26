@@ -21,12 +21,12 @@ vsm_add_library(
 		include/vsm/detail/hash_table.hpp
 		include/vsm/detail/swiss_table.hpp
 
+	HEADER_VISUALIZERS
+		visualizers/vsm/hash_table.natvis
+
 	SOURCES
 		source/vsm/impl/array_table.cpp
 		source/vsm/impl/swiss_table.cpp
-
-	VISUALIZERS
-		visualizers/vsm/hash_table.natvis
 
 	HEADER_LINK_LIBRARIES
 		vsm::container_core
@@ -39,6 +39,7 @@ vsm_add_library(
 	TEST_SOURCES
 		source/vsm/test/array_map.cpp
 		source/vsm/test/array_set.cpp
+		source/vsm/test/iteration_count.hpp
 		source/vsm/test/swiss_map.cpp
 		source/vsm/test/swiss_set.cpp
 		source/vsm/test/swiss_table.cpp

@@ -195,14 +195,14 @@ namespace {
 
 struct person
 {
-	static inline size_t constructions = 0;
+	static inline size_t s_constructions = 0;
 
 	std::string name;
 
 	person(std::string n) // implicit
 		: name(std::move(n))
 	{
-		++constructions;
+		++s_constructions;
 	}
 };
 
@@ -305,13 +305,13 @@ TEST_CASE(
 
 	// The selector takes a person, which a std::string converts to implicitly. Selecting through
 	// that conversion would select from a temporary person (and use a dangling reference).
-	size_t const constructions = person::constructions;
+	size_t const s_constructions = person::s_constructions;
 	for (size_t i = 0; i < 100; ++i)
 	{
 		REQUIRE(set.contains(long_name(i)));
 	}
 	REQUIRE(!set.contains(long_name(100)));
-	REQUIRE(person::constructions == constructions);
+	REQUIRE(person::s_constructions == s_constructions);
 }
 
 TEST_CASE(
@@ -434,13 +434,13 @@ namespace {
 // Fails every allocation, recording the requested size.
 struct recording_failing_allocator
 {
-	static inline size_t requested_size = 0;
+	static inline size_t s_requested_size = 0;
 
 	[[nodiscard]] allocation allocate(
 		size_t const min_size,
 		[[maybe_unused]] size_t const max_size) const noexcept
 	{
-		requested_size = min_size;
+		s_requested_size = min_size;
 		return allocation(nullptr);
 	}
 
@@ -454,11 +454,11 @@ void check_max_size_storage()
 {
 	Set set;
 
-	recording_failing_allocator::requested_size = 0;
+	recording_failing_allocator::s_requested_size = 0;
 	CHECK_THROWS_AS(set.reserve(set.max_size()), std::bad_alloc);
 
 	// The storage size does not overflow: it holds at least max_size() elements.
-	CHECK(recording_failing_allocator::requested_size / sizeof(typename Set::value_type) >= set.max_size());
+	CHECK(recording_failing_allocator::s_requested_size / sizeof(typename Set::value_type) >= set.max_size());
 }
 
 } // namespace

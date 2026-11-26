@@ -95,10 +95,10 @@ TEMPLATE_LIST_TEST_CASE(
 
 	map_type map;
 
-	auto const r1 = map.insert(size_t(1), 10u);
+	auto const r1 = map.insert(static_cast<size_t>(1), 10u);
 	REQUIRE(r1.inserted);
 
-	auto const r2 = map.insert(size_t(1), 20u);
+	auto const r2 = map.insert(static_cast<size_t>(1), 20u);
 	REQUIRE(!r2.inserted);
 	REQUIRE(r2.iterator == r1.iterator);
 
@@ -114,14 +114,14 @@ TEMPLATE_LIST_TEST_CASE(
 	using map_type = typename TestType::template type<size_t, size_t>;
 
 	map_type map;
-	REQUIRE(map.erase(size_t(1)) == 0);
+	REQUIRE(map.erase(static_cast<size_t>(1)) == 0);
 
-	REQUIRE(map.insert(size_t(1), 10u).inserted);
-	REQUIRE(map.erase(size_t(2)) == 0);
+	REQUIRE(map.insert(static_cast<size_t>(1), 10u).inserted);
+	REQUIRE(map.erase(static_cast<size_t>(2)) == 0);
 	REQUIRE(map.size() == 1);
 	check_element(map, 1, 10);
 
-	REQUIRE(map.erase(size_t(1)) == 1);
+	REQUIRE(map.erase(static_cast<size_t>(1)) == 1);
 	REQUIRE(map.empty());
 }
 
@@ -321,7 +321,7 @@ TEMPLATE_LIST_TEST_CASE(
 	auto const check = [&](auto const find)
 	{
 		{
-			auto it = find(size_t(5));
+			auto it = find(static_cast<size_t>(5));
 			REQUIRE(it != map.end());
 
 			auto& result = ++it;
@@ -330,7 +330,7 @@ TEMPLATE_LIST_TEST_CASE(
 		}
 
 		{
-			auto it = find(size_t(5));
+			auto it = find(static_cast<size_t>(5));
 			auto const old = it++;
 			REQUIRE(it == map.end());
 			REQUIRE(old != map.end());
@@ -698,14 +698,14 @@ TEMPLATE_LIST_TEST_CASE(
 	using map_type = typename TestType::template type<size_t, size_t>;
 
 	map_type map;
-	REQUIRE(map.insert(size_t(1), 10u).inserted);
+	REQUIRE(map.insert(static_cast<size_t>(1), 10u).inserted);
 
-	CHECK(map.at(size_t(1)) == 10u);
-	CHECK_THROWS_AS(map.at(size_t(2)), std::out_of_range);
+	CHECK(map.at(static_cast<size_t>(1)) == 10u);
+	CHECK_THROWS_AS(map.at(static_cast<size_t>(2)), std::out_of_range);
 
 	map_type const& const_map = map;
-	CHECK(const_map.at(size_t(1)) == 10u);
-	CHECK_THROWS_AS(const_map.at(size_t(2)), std::out_of_range);
+	CHECK(const_map.at(static_cast<size_t>(1)) == 10u);
+	CHECK_THROWS_AS(const_map.at(static_cast<size_t>(2)), std::out_of_range);
 }
 
 TEMPLATE_LIST_TEST_CASE(
@@ -716,7 +716,7 @@ TEMPLATE_LIST_TEST_CASE(
 	using map_type = typename TestType::template type<size_t, size_t>;
 
 	map_type map;
-	REQUIRE(map.insert(size_t(1), 10u).inserted);
+	REQUIRE(map.insert(static_cast<size_t>(1), 10u).inserted);
 	size_t const capacity = map.capacity();
 
 	size_t const max_size = map.max_size();
@@ -728,7 +728,7 @@ TEMPLATE_LIST_TEST_CASE(
 	// The table is unchanged.
 	CHECK(map.capacity() == capacity);
 	CHECK(map.size() == 1);
-	CHECK(map.at(size_t(1)) == 10u);
+	CHECK(map.at(static_cast<size_t>(1)) == 10u);
 }
 
 TEMPLATE_LIST_TEST_CASE(
@@ -910,7 +910,7 @@ TEST_CASE(
 	swiss_map<size_t, size_t> map;
 
 	REQUIRE(map.insert(1u, 10u).inserted);
-	REQUIRE(!map.insert(size_t(1), 20u).inserted);
+	REQUIRE(!map.insert(static_cast<size_t>(1), 20u).inserted);
 	REQUIRE(!map.insert(static_cast<uint8_t>(1)).inserted);
 	REQUIRE(!map.try_emplace(static_cast<uint8_t>(1), 30u).inserted);
 	REQUIRE(map.size() == 1);
@@ -1040,8 +1040,8 @@ struct oversizing_allocator
 		size_t returned;
 	};
 
-	static inline std::unordered_map<void*, sizes> allocations;
-	static inline size_t bad_deallocations = 0;
+	static inline std::unordered_map<void*, sizes> s_allocations;
+	static inline size_t s_bad_deallocations = 0;
 
 	[[nodiscard]] allocation allocate(size_t const min_size, size_t const max_size) const noexcept
 	{
@@ -1050,7 +1050,7 @@ struct oversizing_allocator
 
 		if (storage != nullptr)
 		{
-			allocations.emplace(storage, sizes{ min_size, size });
+			s_allocations.emplace(storage, sizes{ min_size, size });
 		}
 
 		return allocation(storage, size);
@@ -1058,22 +1058,22 @@ struct oversizing_allocator
 
 	void deallocate(allocation const allocation) const noexcept
 	{
-		auto const it = allocations.find(allocation.storage);
+		auto const it = s_allocations.find(allocation.storage);
 
-		if (it == allocations.end())
+		if (it == s_allocations.end())
 		{
-			++bad_deallocations;
+			++s_bad_deallocations;
 			return;
 		}
 
 		auto const [requested, returned] = it->second;
 		if (allocation.size < requested || allocation.size > returned)
 		{
-			++bad_deallocations;
+			++s_bad_deallocations;
 		}
 
 		::operator delete(allocation.storage, returned);
-		allocations.erase(it);
+		s_allocations.erase(it);
 	}
 };
 
@@ -1098,7 +1098,7 @@ TEMPLATE_TEST_CASE_SIG(
 		return std::string(32, 'x') + std::to_string(key);
 	};
 
-	oversizing_allocator::bad_deallocations = 0;
+	oversizing_allocator::s_bad_deallocations = 0;
 
 	{
 		map_type map;
@@ -1126,6 +1126,8 @@ TEMPLATE_TEST_CASE_SIG(
 		// Moving, swapping and destroying deallocate storage allocated for other tables.
 		map_type moved(vsm_move(map));
 		reserved = vsm_move(moved);
+
+		// NOLINTNEXTLINE(clang-analyzer-cplusplus.Move)
 		map.swap(reserved);
 		reserved.clear();
 
@@ -1138,8 +1140,8 @@ TEMPLATE_TEST_CASE_SIG(
 		}
 	}
 
-	CHECK(oversizing_allocator::allocations.empty());
-	CHECK(oversizing_allocator::bad_deallocations == 0);
+	CHECK(oversizing_allocator::s_allocations.empty());
+	CHECK(oversizing_allocator::s_bad_deallocations == 0);
 }
 
 } // namespace

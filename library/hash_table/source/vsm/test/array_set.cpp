@@ -240,13 +240,13 @@ namespace {
 // Fails every allocation, recording the requested size.
 struct recording_failing_allocator
 {
-	static inline size_t requested_size = 0;
+	static inline size_t s_requested_size = 0;
 
 	[[nodiscard]] allocation allocate(
 		size_t const min_size,
 		[[maybe_unused]] size_t const max_size) const noexcept
 	{
-		requested_size = min_size;
+		s_requested_size = min_size;
 		return allocation(nullptr);
 	}
 
@@ -260,11 +260,11 @@ void check_max_size_storage()
 {
 	Set set;
 
-	recording_failing_allocator::requested_size = 0;
+	recording_failing_allocator::s_requested_size = 0;
 	CHECK_THROWS_AS(set.reserve(set.max_size()), std::bad_alloc);
 
 	// The storage size does not overflow: it holds at least max_size() elements.
-	CHECK(recording_failing_allocator::requested_size / sizeof(typename Set::value_type) >= set.max_size());
+	CHECK(recording_failing_allocator::s_requested_size / sizeof(typename Set::value_type) >= set.max_size());
 }
 
 } // namespace

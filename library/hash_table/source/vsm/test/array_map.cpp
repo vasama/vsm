@@ -567,7 +567,7 @@ TEMPLATE_LIST_TEST_CASE(
 	check();
 
 	map.erase(std::as_const(map).find(key(50)));
-	std::erase(expected, size_t(50));
+	std::erase(expected, static_cast<size_t>(50));
 	check();
 
 	map.erase(std::prev(map.end()));
@@ -715,8 +715,8 @@ struct oversizing_allocator
 		size_t returned;
 	};
 
-	static inline std::unordered_map<void*, sizes> allocations;
-	static inline size_t bad_deallocations = 0;
+	static inline std::unordered_map<void*, sizes> s_allocations;
+	static inline size_t s_bad_deallocations = 0;
 
 	[[nodiscard]] allocation allocate(size_t const min_size, size_t const max_size) const noexcept
 	{
@@ -725,7 +725,7 @@ struct oversizing_allocator
 
 		if (storage != nullptr)
 		{
-			allocations.emplace(storage, sizes{ min_size, size });
+			s_allocations.emplace(storage, sizes{ min_size, size });
 		}
 
 		return allocation(storage, size);
@@ -733,22 +733,22 @@ struct oversizing_allocator
 
 	void deallocate(allocation const allocation) const noexcept
 	{
-		auto const it = allocations.find(allocation.storage);
+		auto const it = s_allocations.find(allocation.storage);
 
-		if (it == allocations.end())
+		if (it == s_allocations.end())
 		{
-			++bad_deallocations;
+			++s_bad_deallocations;
 			return;
 		}
 
 		auto const [requested, returned] = it->second;
 		if (allocation.size < requested || allocation.size > returned)
 		{
-			++bad_deallocations;
+			++s_bad_deallocations;
 		}
 
 		::operator delete(allocation.storage, returned);
-		allocations.erase(it);
+		s_allocations.erase(it);
 	}
 };
 
@@ -773,7 +773,7 @@ TEMPLATE_TEST_CASE_SIG(
 		return std::string(32, 'x') + std::to_string(key);
 	};
 
-	oversizing_allocator::bad_deallocations = 0;
+	oversizing_allocator::s_bad_deallocations = 0;
 
 	{
 		map_type map;
@@ -801,6 +801,8 @@ TEMPLATE_TEST_CASE_SIG(
 		// Moving, swapping and destroying deallocate storage allocated for other tables.
 		map_type moved(vsm_move(map));
 		reserved = vsm_move(moved);
+
+		// NOLINTNEXTLINE(clang-analyzer-cplusplus.Move)
 		map.swap(reserved);
 		reserved.clear();
 
@@ -813,8 +815,8 @@ TEMPLATE_TEST_CASE_SIG(
 		}
 	}
 
-	CHECK(oversizing_allocator::allocations.empty());
-	CHECK(oversizing_allocator::bad_deallocations == 0);
+	CHECK(oversizing_allocator::s_allocations.empty());
+	CHECK(oversizing_allocator::s_bad_deallocations == 0);
 }
 
 } // namespace

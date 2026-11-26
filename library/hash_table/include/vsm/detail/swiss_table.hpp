@@ -1155,7 +1155,8 @@ void _swiss_table_swap_local(_swiss_table& lhs, _swiss_table& rhs) noexcept
 	}
 
 	vsm_memswap_no_sanitize_address(lhs_ctrl, rhs_ctrl, _swiss_table_ctrl_size(capacity));
-	std::swap(static_cast<_swiss_table&>(lhs), static_cast<_swiss_table&>(rhs));
+
+	std::swap(lhs, rhs);
 }
 
 template<typename T, typename P, typename A>
