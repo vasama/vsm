@@ -1293,14 +1293,16 @@ TEST_CASE("vector adds layout padding only where needed", "[container][vector]")
 	static_assert(sizeof(vector<int, arena_allocator>) == 32);
 	static_assert(sizeof(small_vector<int, 4, arena_allocator>) == 40);
 
+	using element_type = aligned_element<std::max_align_t>;
+
 	// The layout itself is checked by static assertions in small_vector.
-	check_layout<small_vector<aligned_element<16>, 0>>();
-	check_layout<small_vector<aligned_element<16>, 1>>();
-	check_layout<small_vector<aligned_element<16>, 0, pointer_sized_allocator>>();
+	check_layout<small_vector<element_type, 0>>();
+	check_layout<small_vector<element_type, 1>>();
+	check_layout<small_vector<element_type, 0, pointer_sized_allocator>>();
 
 	// The vector's members end 8 bytes past an alignment boundary of the elements.
-	check_layout<small_vector<aligned_element<16>, 1, pointer_sized_allocator>>();
-	check_layout<small_vector<aligned_element<16>, 3, pointer_sized_allocator>>();
+	check_layout<small_vector<element_type, 1, pointer_sized_allocator>>();
+	check_layout<small_vector<element_type, 3, pointer_sized_allocator>>();
 }
 
 
