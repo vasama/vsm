@@ -1,68 +1,254 @@
-set(vsm_detail_configure_opt_1
-	FOLDER
-	OUTPUT_NAME
-)
-set(vsm_detail_configure_opt_n
-	SOURCES
-	SOURCE_LINK_LIBRARIES
-	SOURCE_DEFINITIONS
-	PROPERTIES
-	VISUALIZERS
-)
-set(vsm_detail_configure_lib_opt_1
-	TEST_FRAMEWORK_LIBRARY
-)
-set(vsm_detail_configure_lib_opt_n
-	HEADERS
-	HEADER_LINK_LIBRARIES
-	HEADER_DEFINITIONS
-	TEST_SOURCES
-	TEST_LINK_LIBRARIES
-	INTERNAL_LINK_LIBRARIES
-)
+# TODO: FOLDER and OUTPUT_NAME are subsumed by PROPERTIES.
+#       Get rid of the former two if possible.
+#       OUTPUT_NAME is also used for the import_executable_v1 script.
 
-macro(vsm_detail_configure_parse type opt_0 opt_1 opt_n)
-	set(vsm_detail_opt_0 ${opt_0})
-	set(vsm_detail_opt_1 ${opt_1})
-	set(vsm_detail_opt_n ${opt_n})
 
-	list(APPEND vsm_detail_opt_1 ${vsm_detail_configure_opt_1})
-	list(APPEND vsm_detail_opt_n ${vsm_detail_configure_opt_n})
+##==----------------------- Default option handlers ------------------------==##
 
-	if(DEFINED vsm_detail_configure_${type}_opt_0)
-		list(APPEND vsm_detail_opt_0 ${vsm_detail_configure_${type}_opt_0})
+function(vsm_detail_conf_opt_def_HEADERS)
+	vsm_detail_add_file_set(
+		FILE_SET "HEADERS"
+		TYPE "HEADERS"
+		BASE_DIR "include"
+		FILES ${ARGN}
+		#TODO: Revisit this: DESTINATION "${target}" # Install in subdirectory: include/target/...
+	)
+endfunction()
+
+function(vsm_detail_conf_opt_def_SOURCES)
+	if(vsm_detail_conf_enable)
+		target_sources(${vsm_detail_conf_target} PRIVATE ${ARGN})
 	endif()
-	if(DEFINED vsm_detail_configure_${type}_opt_1)
-		list(APPEND vsm_detail_opt_1 ${vsm_detail_configure_${type}_opt_1})
+
+	vsm_detail_add_directory_files("sources" "${ARGN}")
+endfunction()
+
+function(vsm_detail_conf_opt_def_SOURCE_VISUALIZERS)
+	message(SEND_ERROR "Source visualizers are not yet supported")
+endfunction()
+
+function(vsm_detail_conf_opt_def_HEADER_VISUALIZERS)
+	vsm_detail_add_file_set(
+		FILE_SET "visualizers"
+		TYPE "HEADERS"
+		BASE_DIR "visualizers"
+		FILES "${ARGN}"
+		CONFIGURE_VAR configure_visualizers
+	)
+
+	if(${configure_visualizers}) # Configure visualizer export
+		get_property(
+			package_name
+			DIRECTORY "${PROJECT_SOURCE_DIR}"
+			PROPERTY vsm_detail_package_name)
+
+		set(arguments "${ARGN}")
+		list(TRANSFORM arguments REPLACE "^visualizers/" "")
+		list(PREPEND arguments "${package_name}")
+		list(TRANSFORM arguments PREPEND "\"")
+		list(TRANSFORM arguments APPEND "\"")
+		string(JOIN " " arguments ${arguments})
+
+		if(NOT VSM_OPT_INTERNAL)
+			vsm_add_cmake_package_setup(
+				NAME vsm_import_visualizers
+				INCLUDE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/import_visualizers_v1.cmake"
+				CONTENT "vsm_detail_import_visualizers_v1(${arguments})\n"
+			)
+		endif()
 	endif()
-	if(DEFINED vsm_detail_configure_${type}_opt_n)
-		list(APPEND vsm_detail_opt_n ${vsm_detail_configure_${type}_opt_n})
+endfunction()
+
+function(vsm_detail_conf_opt_def_HEADER_LINK_LIBRARIES)
+	if(vsm_detail_conf_enable)
+		target_link_libraries(${vsm_detail_conf_target} ${vsm_detail_conf_public} ${ARGN})
 	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_SOURCE_LINK_LIBRARIES)
+	if(vsm_detail_conf_enable)
+		target_link_libraries(${vsm_detail_conf_target} PRIVATE ${ARGN})
+	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_HEADER_DEFINITIONS)
+	if(vsm_detail_conf_enable)
+		target_compile_definitions(${vsm_detail_conf_target} ${vsm_detail_conf_public} ${ARGN})
+	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_SOURCE_DEFINITIONS)
+	if(vsm_detail_conf_enable)
+		target_compile_definitions(${vsm_detail_conf_target} PRIVATE ${ARGN})
+	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_SOURCE_COMPILE_OPTIONS)
+	if(vsm_detail_conf_enable)
+		target_compile_options(${vsm_detail_conf_target} PRIVATE ${ARGN})
+	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_TEST_SOURCES)
+	if(vsm_detail_conf_enable)
+		get_target_property(test_target ${vsm_detail_conf_target} vsm_detail_test_target)
+
+		if(${test_target} STREQUAL "test_target-NOTFOUND")
+			set(test_target ${vsm_detail_conf_target}_test_suite)
+			set_property(TARGET ${vsm_detail_conf_target} PROPERTY vsm_detail_test_target ${test_target})
+
+			get_property(
+				test_suite_target
+				DIRECTORY "${PROJECT_SOURCE_DIR}"
+				PROPERTY vsm_detail_test_suite_target
+			)
+
+			if("${test_suite_target}" STREQUAL "")
+				add_executable(${test_target})
+				add_executable(${vsm_detail_conf_name}-test-suite ALIAS ${test_target})
+				add_test(${vsm_detail_conf_target} ${test_target})
+
+				set_target_properties(${test_target} PROPERTIES FOLDER "TestSuiteExecutables")
+			else()
+				add_library(${test_target} OBJECT)
+				add_library(${vsm_detail_conf_name}-test-suite ALIAS ${test_target})
+				target_link_libraries(${test_suite_target} PRIVATE ${test_target})
+				set_target_properties(${test_target} PROPERTIES FOLDER "TestSuiteComponents")
+			endif()
+
+			target_include_directories(${test_target} PRIVATE source)
+			target_link_libraries(${test_target} PRIVATE ${vsm_detail_conf_target} vsm_detail_cxx_options)
+		endif()
+
+		target_sources(${test_target} PRIVATE ${ARGN})
+	endif()
+
+	vsm_detail_add_directory_files("sources" "${ARGN}")
+endfunction()
+
+function(vsm_detail_conf_opt_def_TEST_LINK_LIBRARIES)
+	if(vsm_detail_conf_enable)
+		get_target_property(test_target ${vsm_detail_conf_target} vsm_detail_test_target)
+
+		if(NOT ${test_target} STREQUAL "test_target-NOTFOUND")
+			target_link_libraries(${test_target} PRIVATE ${ARGN})
+		else()
+			message(SEND_ERROR "Cannot specify test link libraries for target ${vsm_detail_conf_target} without test sources.")
+		endif()
+	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_TEST_FRAMEWORK_LIBRARY)
+	if(vsm_detail_conf_enable)
+		get_target_property(test_target ${vsm_detail_conf_target} vsm_detail_test_target)
+
+		if(NOT ${test_target} STREQUAL "test_target-NOTFOUND")
+			target_link_libraries(${test_target} PRIVATE "${ARGN}")
+		else()
+			message(SEND_ERROR "Cannot specify test framework library for target ${vsm_detail_conf_target} without test sources.")
+		endif()
+	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_INTERNAL_LINK_LIBRARIES)
+	if(vsm_detail_conf_enable)
+		target_link_libraries(${vsm_detail_conf_target} PRIVATE ${ARGN})
+
+		get_target_property(test_target ${vsm_detail_conf_target} vsm_detail_test_target)
+		if(NOT ${test_target} STREQUAL "test_target-NOTFOUND")
+			target_link_libraries(${test_target} PRIVATE ${ARGN})
+		endif()
+	endif()
+endfunction()
+
+function(vsm_detail_conf_opt_def_PROPERTIES)
+	if(vsm_detail_conf_enable)
+		set_target_properties(${vsm_detail_conf_target} PROPERTIES ${ARGN})
+	endif()
+endfunction()
+
+
+##==----------------------- Implementation functions -----------------------==##
+
+function(vsm_detail_conf_parse_keywords type user_keywords)
+	set(type_keywords "")
+	if(DEFINED vsm_detail_conf_keywords_for_${type})
+		set(type_keywords ${vsm_detail_conf_keywords_for_${type}})
+	endif()
+
+	foreach(keywords_var type_keywords user_keywords)
+		foreach(keyword ${${keywords_var}})
+			string(REGEX MATCH "([01N])-([_A-Z0-9]+)" match ${keyword})
+
+			if("${match}" STREQUAL "")
+				message(FATAL_ERROR "Invalid keyword specification: '${keyword}'")
+			endif()
+
+			string(TOLOWER "${CMAKE_MATCH_1}" group)
+
+			list(APPEND "${keywords_var}_x" "${CMAKE_MATCH_2}")
+			list(APPEND "${keywords_var}_${group}" "${CMAKE_MATCH_2}")
+		endforeach()
+	endforeach()
+
+	set(full_keywords_0 "${type_keywords_0}")
+	set(full_keywords_1 "${type_keywords_1}")
+	set(full_keywords_n "${type_keywords_n}")
+
+	list(APPEND full_keywords_0 ${user_keywords_0})
+	list(APPEND full_keywords_1 ${user_keywords_1})
+	list(APPEND full_keywords_n ${user_keywords_n})
+
+	set(vsm_detail_conf_keywords   "${type_keywords_x}" PARENT_SCOPE)
+	set(vsm_detail_conf_keywords_0 "${full_keywords_0}" PARENT_SCOPE)
+	set(vsm_detail_conf_keywords_1 "${full_keywords_1}" PARENT_SCOPE)
+	set(vsm_detail_conf_keywords_n "${full_keywords_n}" PARENT_SCOPE)
+endfunction()
+
+macro(vsm_detail_conf_parse type user_keywords)
+	vsm_detail_conf_parse_keywords("${type}" "${user_keywords}")
 
 	cmake_parse_arguments(
 		VSM_OPT
-		"${vsm_detail_opt_0}"
-		"${vsm_detail_opt_1}"
-		"${vsm_detail_opt_n}"
+		"${vsm_detail_conf_keywords_0}"
+		"${vsm_detail_conf_keywords_1}"
+		"${vsm_detail_conf_keywords_n}"
 		${ARGN}
 	)
 
 	if(DEFINED VSM_OPT_UNPARSED_ARGUMENTS)
-		message(SEND_ERROR "vsm_configure: unrecognized arguments: ${VSM_OPT_UNPARSED_ARGUMENTS}")
+		list(TRANSFORM VSM_OPT_UNPARSED_ARGUMENTS PREPEND "  ")
+		list(TRANSFORM VSM_OPT_UNPARSED_ARGUMENTS APPEND "\n")
+		string(JOIN "" VSM_OPT_UNPARSED_ARGUMENTS ${VSM_OPT_UNPARSED_ARGUMENTS})
+
+		message(SEND_ERROR "vsm_configure: unrecognized arguments:\n${VSM_OPT_UNPARSED_ARGUMENTS}")
 	endif()
 endmacro()
 
-function(vsm_detail_check_platform platform_var)
-	set(configure ON)
+function(vsm_detail_configure target_type name target)
+	set(vsm_detail_conf_name "${name}")
+	set(vsm_detail_conf_target "${target}")
 
-	if(DEFINED "${platform_var}")
-		if(NOT "x${CMAKE_SYSTEM_NAME}" STREQUAL "x${${platform_var}}")
-			set(configure OFF)
-		endif()
+	if(NOT DEFINED vsm_detail_conf_enable)
+		set(vsm_detail_conf_enable ON)
 	endif()
 
-	set(vsm_detail_do_configure "${configure}" PARENT_SCOPE)
+	if(NOT DEFINED vsm_detail_conf_public)
+		set(vsm_detail_conf_public PUBLIC)
+	endif()
+
+	foreach(keyword ${vsm_detail_conf_keywords})
+		if(DEFINED "VSM_OPT_${keyword}")
+			set(override "vsm_detail_conf_opt_${target_type}_${keyword}")
+			if(COMMAND "${override}")
+				cmake_language(CALL "${override}" ${VSM_OPT_${keyword}})
+			else()
+				cmake_language(CALL "vsm_detail_conf_opt_def_${keyword}" ${VSM_OPT_${keyword}})
+			endif()
+		endif()
+	endforeach()
 endfunction()
+
 
 function(vsm_detail_add_file_set)
 	cmake_parse_arguments(
@@ -75,10 +261,10 @@ function(vsm_detail_add_file_set)
 
 	set(configure OFF)
 
-	if(vsm_detail_do_configure)
+	if(vsm_detail_conf_enable)
 		target_sources(
 			"${target}"
-			"${public_type}"
+			"${vsm_detail_conf_public}"
 			FILE_SET "${VSM_OPT2_FILE_SET}"
 			TYPE "${VSM_OPT2_TYPE}"
 			BASE_DIRS "${VSM_OPT2_BASE_DIR}"
@@ -120,272 +306,62 @@ function(vsm_detail_add_file_set)
 	endif()
 endfunction()
 
-function(vsm_detail_configure name target public_type)
-	vsm_detail_add_directory_test()
-
-	if(DEFINED VSM_OPT_HEADERS) # Add headers
-		vsm_detail_add_file_set(
-			FILE_SET "HEADERS"
-			TYPE "HEADERS"
-			BASE_DIR "include"
-			FILES ${VSM_OPT_HEADERS}
-			#TODO: Revisit this: DESTINATION "${target}" # Install in subdirectory: include/target/...
-		)
-	endif()
-
-	if(DEFINED VSM_OPT_SOURCES) # Add sources
-		if(vsm_detail_do_configure)
-			target_sources(${target} PRIVATE ${VSM_OPT_SOURCES})
-		endif()
-
-		vsm_detail_add_directory_files("sources" "${VSM_OPT_SOURCES}")
-	endif()
-
-	if(DEFINED VSM_OPT_VISUALIZERS) # Add visualizers
-		vsm_detail_add_file_set(
-			FILE_SET "visualizers"
-			TYPE "HEADERS"
-			BASE_DIR "visualizers"
-			FILES "${VSM_OPT_VISUALIZERS}"
-			CONFIGURE_VAR configure_visualizers
-		)
-
-		if(${configure_visualizers}) # Configure visualizer export
-			get_property(
-				package_name
-				DIRECTORY "${PROJECT_SOURCE_DIR}"
-				PROPERTY vsm_detail_package_name)
-
-			set(arguments "${VSM_OPT_VISUALIZERS}")
-			list(TRANSFORM arguments REPLACE "^visualizers/" "")
-			list(PREPEND arguments "${package_name}")
-			list(TRANSFORM arguments PREPEND "\"")
-			list(TRANSFORM arguments APPEND "\"")
-			string(JOIN " " arguments ${arguments})
-
-			if(NOT VSM_OPT_INTERNAL)
-				vsm_add_cmake_package_setup(
-					NAME vsm_import_visualizers
-					INCLUDE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/import_visualizers_v1.cmake"
-					CONTENT "vsm_detail_import_visualizers_v1(${arguments})\n"
-				)
-			endif()
-		endif()
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_HEADER_LINK_LIBRARIES)
-		target_link_libraries(${target} ${public_type} ${VSM_OPT_HEADER_LINK_LIBRARIES})
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_SOURCE_LINK_LIBRARIES)
-		target_link_libraries(${target} PRIVATE ${VSM_OPT_SOURCE_LINK_LIBRARIES})
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_HEADER_DEFINITIONS)
-		target_compile_definitions(${target} ${public_type} ${VSM_OPT_HEADER_DEFINITIONS})
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_SOURCE_DEFINITIONS)
-		target_compile_definitions(${target} PRIVATE ${VSM_OPT_SOURCE_DEFINITIONS})
-	endif()
-
-	if(DEFINED VSM_OPT_TEST_SOURCES)
-		if(vsm_detail_do_configure)
-			get_target_property(test_target ${target} vsm_detail_test_target)
-
-			if(${test_target} STREQUAL "test_target-NOTFOUND")
-				set(test_target ${target}_test_suite)
-				set_property(TARGET ${target} PROPERTY vsm_detail_test_target ${test_target})
-
-				get_property(
-					test_suite_target
-					DIRECTORY "${PROJECT_SOURCE_DIR}"
-					PROPERTY vsm_detail_test_suite_target
-				)
-
-				if("${test_suite_target}" STREQUAL "")
-					add_executable(${test_target})
-					add_executable(${name}-test-suite ALIAS ${test_target})
-					add_test(${target} ${test_target})
-
-					set_target_properties(${test_target} PROPERTIES FOLDER "TestSuiteExecutables")
-				else()
-					add_library(${test_target} OBJECT)
-					add_library(${name}-test-suite ALIAS ${test_target})
-					target_link_libraries(${test_suite_target} PRIVATE ${test_target})
-					set_target_properties(${test_target} PROPERTIES FOLDER "TestSuiteComponents")
-				endif()
-
-				target_include_directories(${test_target} PRIVATE source)
-				target_link_libraries(${test_target} PRIVATE ${target} vsm_detail_cxx_options)
-			endif()
-
-			target_sources(${test_target} PRIVATE ${VSM_OPT_TEST_SOURCES})
-		endif()
-
-		vsm_detail_add_directory_files("sources" "${VSM_OPT_TEST_SOURCES}")
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_TEST_LINK_LIBRARIES)
-		get_target_property(test_target ${target} vsm_detail_test_target)
-
-		if(NOT ${test_target} STREQUAL "test_target-NOTFOUND")
-			target_link_libraries(${test_target} PRIVATE ${VSM_OPT_TEST_LINK_LIBRARIES})
-		else()
-			message(SEND_ERROR "Cannot specify test link libraries for target ${target} without test sources.")
-		endif()
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_TEST_FRAMEWORK_LIBRARY)
-		get_target_property(test_target ${target} vsm_detail_test_target)
-
-		if(NOT ${test_target} STREQUAL "test_target-NOTFOUND")
-			target_link_libraries(${test_target} PRIVATE "${VSM_OPT_TEST_FRAMEWORK_LIBRARY}")
-		else()
-			message(SEND_ERROR "Cannot specify test framework library for target ${target} without test sources.")
-		endif()
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_INTERNAL_LINK_LIBRARIES)
-		target_link_libraries(${target} PRIVATE ${VSM_OPT_INTERNAL_LINK_LIBRARIES})
-
-		get_target_property(test_target ${target} vsm_detail_test_target)
-		if(NOT ${test_target} STREQUAL "test_target-NOTFOUND")
-			target_link_libraries(${test_target} PRIVATE ${VSM_OPT_INTERNAL_LINK_LIBRARIES})
-		endif()
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_PROPERTIES)
-		set_target_properties(
-			${target}
-			PROPERTIES ${VSM_OPT_PROPERTIES}
-		)
-	endif()
-
-	if(vsm_detail_do_configure AND DEFINED VSM_OPT_FOLDER)
-		set_target_properties(
-			${target}
-			PROPERTIES FOLDER "${VSM_OPT_FOLDER}"
-		)
-	endif()
+function(vsm_detail_sanitize_target_name target out_target)
+	string(REPLACE "::" "_" target "${target}")
+	string(REPLACE "+" "_" target "${target}")
+	string(REPLACE "-" "_" target "${target}")
+	string(REPLACE "." "_" target "${target}")
+	string(REPLACE " " "_" target "${target}")
+	set("${out_target}" "${target}" PARENT_SCOPE)
 endfunction()
 
-function(vsm_detail_add_target function name)
-	string(REPLACE "::" "_" target ${name})
-	string(REPLACE "+" "_" target ${target})
-	string(REPLACE "-" "_" target ${target})
-	string(REPLACE "." "_" target ${target})
+function(vsm_detail_add_target function type name)
+	vsm_detail_add_directory_test()
 
-	cmake_language(CALL ${function} ${target} ${ARGN})
+	vsm_detail_sanitize_target_name("${name}" target)
+
+	cmake_language(CALL ${function} "${target}" ${ARGN})
+	set_target_properties("${target}" PROPERTIES vsm_detail_target_type "${type}")
 
 	if(NOT "x${target}" STREQUAL "x${name}")
-		cmake_language(CALL ${function} ${name} ALIAS ${target})
+		cmake_language(CALL ${function} "${name}" ALIAS "${target}")
 	endif()
 
 	set(target ${target} PARENT_SCOPE)
-	set(vsm_detail_do_configure ON PARENT_SCOPE)
 endfunction()
 
-function(vsm_add_executable name)
-	vsm_detail_configure_parse(
-		exe
-		"INTERNAL"
-		""
-		""
-		${ARGN}
-	)
 
-	vsm_detail_add_target(add_executable ${name})
+##==------------------------------ Public API ------------------------------==##
 
-	set_target_properties(${target} PROPERTIES vsm_detail_type exe)
-	target_include_directories(${target} PRIVATE source)
-	target_link_libraries(${target} PRIVATE vsm_detail_cxx_options)
-
-	set(executable_name "${target}")
-	if(DEFINED VSM_OPT_OUTPUT_NAME)
-		set(executable_name "${VSM_OPT_OUTPUT_NAME}")
-	set_target_properties(${target} PROPERTIES OUTPUT_NAME "${VSM_OPT_OUTPUT_NAME}")
-	endif()
-
-	if(NOT VSM_OPT_INTERNAL)
-		vsm_add_cmake_package_setup(
-			NAME vsm_import_executables
-			INCLUDE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/import_executable_v1.cmake"
-			CONTENT "vsm_detail_import_executable_v1(\"${name}\" \"${executable_name}\")\n"
-		)
-	endif()
-
-	vsm_detail_configure(${name} ${target} PUBLIC)
-endfunction()
-
-function(vsm_add_library name)
-	vsm_detail_configure_parse(
-		lib
-		"INTERNAL;OBJECT_LIBRARY;ADDITIONAL_SOURCES"
-		""
-		""
-		${ARGN}
-	)
-
-	set(add_library_args "")
-	set(public_type INTERFACE)
-	set(private_type INTERFACE)
-
-	if(DEFINED VSM_OPT_SOURCES OR VSM_OPT_ADDITIONAL_SOURCES)
-		set(public_type PUBLIC)
-		set(private_type PRIVATE)
-	else()
-		list(APPEND add_library_args "INTERFACE")
-	endif()
-
-	if(VSM_OPT_OBJECT_LIBRARY)
-		list(APPEND add_library_args "OBJECT")
-	endif()
-
-	vsm_detail_add_target(add_library ${name} ${add_library_args})
-
-	set_target_properties(${target} PROPERTIES vsm_detail_type lib)
-	target_include_directories(${target} ${public_type} include)
-
-	if(${private_type} STREQUAL PRIVATE)
-		target_include_directories(${target} PRIVATE source)
-		target_link_libraries(${target} PRIVATE vsm_detail_cxx_options)
-	endif()
-
-	if(VSM_OPT_OBJECT_LIBRARY)
-		install(TARGETS "${target}" OBJECTS DESTINATION "obj")
-	endif()
-
-	vsm_detail_configure(${name} ${target} ${public_type})
-endfunction()
-
+# Further configure an existingtarget.
+# The set of available keywords is dependent on the type of target.
+#
+# Use PLATFORM Windows|Linux|Darwin|... to set platform constraints.
 function(vsm_configure name)
-	get_target_property(target_type ${name} vsm_detail_type)
-	if ("${target_type}" STREQUAL "type-NOTFOUND")
+	get_target_property(target_type ${name} vsm_detail_target_type)
+	if("${target_type}" STREQUAL "type-NOTFOUND")
 		message(SEND_ERROR "Target '${target}' was not defined using vsm_add_xxx")
 		return()
 	endif()
 
-	vsm_detail_configure_parse(
-		"${target_type}"
-		""
-		"PLATFORM"
-		""
-		${ARGN}
+	set(keywords
+
+		1-PLATFORM
 	)
 
-	string(REPLACE "::" "_" target ${name})
-	string(REPLACE "+" "_" target ${target})
-	string(REPLACE "-" "_" target ${target})
-	string(REPLACE "." "_" target ${target})
+	vsm_detail_conf_parse("${target_type}" "${keywords}" ${ARGN})
+	vsm_detail_sanitize_target_name("${name}" target)
 
-	get_target_property(public_type ${target} TYPE)
-	if (${public_type} STREQUAL INTERFACE_LIBRARY)
-		set(public_type INTERFACE)
-	else()
-		set(public_type PUBLIC)
+	get_target_property(interface_type "${target}" TYPE)
+	if(${interface_type} STREQUAL INTERFACE_LIBRARY)
+		set(vsm_detail_conf_public INTERFACE)
 	endif()
 
-	vsm_detail_check_platform(VSM_OPT_PLATFORM)
-	vsm_detail_configure(${name} ${target} ${public_type})
+	if(DEFINED VSM_OPT_PLATFORM)
+		if(NOT "x${CMAKE_SYSTEM_NAME}" STREQUAL "x${VSM_OPT_PLATFORM}")
+			set(vsm_detail_conf_enable OFF)
+		endif()
+	endif()
+
+	vsm_detail_configure("${target_type}" "${name}" "${target}")
 endfunction()
