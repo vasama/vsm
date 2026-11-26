@@ -58,6 +58,9 @@ def _vsm_read_package_info_json(directory, recurse=True):
 			else:
 				full_json_data[key] = value
 
+	if "inherit" in full_json_data:
+		del full_json_data["inherit"]
+
 	return full_json_data
 
 def _vsm_parse_requirement_config(config):
@@ -299,10 +302,9 @@ class root:
 		root_prefix_regex = f"{re.escape(self.name)}\\..+"
 		package_versions = {}
 
-		def visit_directory(path, filter_root_prefix):
+		def visit_directory(path):
 			for requirement in _vsm_read_package_requirements(path):
-				print(requirement)
-				if filter_root_prefix and re.match(root_prefix_regex, requirement.package):
+				if re.match(root_prefix_regex, requirement.package):
 					continue
 
 				previous_version = package_versions.get(requirement.package)
@@ -316,11 +318,11 @@ class root:
 				for arguments in requirement.configs:
 					self.requires(requirement_name, **arguments)
 
-		visit_directory(self.recipe_folder, filter_root_prefix=False)
+		visit_directory(self.recipe_folder)
 
 		for subdirectory in self.conan_data.get("subdirectories", []):
 			for path in glob.iglob(os.path.join(self.recipe_folder, subdirectory)):
 				if not os.path.isdir(path):
 					continue
 
-				visit_directory(path, filter_root_prefix=True)
+				visit_directory(path)
