@@ -398,6 +398,13 @@ template<vsm::memory_resource Allocator>
 	return vsm::allocate_or_throw(allocator, size).storage;
 }
 
+template<vsm::managed_memory_resource Allocator>
+constexpr void operator delete(void*, Allocator&&) noexcept
+{
+	// It is not possible to deallocate without size feedback, but this is not particularly
+	// problematic when using a managed allocator.
+}
+
 template<vsm::memory_resource Allocator>
 [[nodiscard]] constexpr void* operator new(
 	size_t const size,
@@ -405,4 +412,11 @@ template<vsm::memory_resource Allocator>
 	std::nothrow_t) noexcept
 {
 	return allocator.allocate(size, size);
+}
+
+template<vsm::managed_memory_resource Allocator>
+constexpr void operator delete(void*, Allocator&&, std::nothrow_t) noexcept
+{
+	// It is not possible to deallocate without size feedback, but this is not particularly
+	// problematic when using a managed allocator.
 }
