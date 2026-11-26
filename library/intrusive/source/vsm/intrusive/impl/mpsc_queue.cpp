@@ -58,6 +58,8 @@ bool _mpscq::push_all_fifo(hook* const head, hook* const tail)
 {
 	tail->next = nullptr;
 	vsm_verify(reverse_list(head) == tail);
+
+	// NOLINTNEXTLINE(readability-suspicious-call-argument)
 	return push_all_lifo(tail, head);
 }
 

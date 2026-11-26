@@ -169,6 +169,8 @@ TEST_CASE("list can be move constructed", "[intrusive][list]")
 
 	// Both lists remain usable.
 	list.push_back(e(4));
+
+	// NOLINTNEXTLINE(clang-analyzer-cplusplus.Move)
 	source.push_back(e(5));
 	CHECK(check_values(list, { 1, 2, 3, 4 }));
 	CHECK(check_values(source, { 5 }));
