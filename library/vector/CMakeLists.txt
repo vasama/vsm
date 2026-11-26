@@ -10,7 +10,7 @@ vsm_add_library(
 	HEADERS
 		include/vsm/vector.hpp
 
-	VISUALIZERS
+	HEADER_VISUALIZERS
 		visualizers/vsm/vector.natvis
 
 	HEADER_LINK_LIBRARIES

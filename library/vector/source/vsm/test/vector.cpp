@@ -556,10 +556,10 @@ namespace {
 
 // When not SIZE_MAX, the number of element constructions (other than moves) that succeed before
 // one throws.
-size_t g_constructions_until_throw = static_cast<size_t>(-1);
+size_t g_constructions_until_throw = std::numeric_limits<size_t>::max();
 
 // When not SIZE_MAX, the number of allocations that succeed before one fails.
-size_t g_allocations_until_failure = static_cast<size_t>(-1);
+size_t g_allocations_until_failure = std::numeric_limits<size_t>::max();
 
 struct failure_scope
 {
@@ -574,18 +574,19 @@ struct failure_scope
 
 	~failure_scope()
 	{
-		g_constructions_until_throw = static_cast<size_t>(-1);
-		g_allocations_until_failure = static_cast<size_t>(-1);
+		g_constructions_until_throw = std::numeric_limits<size_t>::max();
+		g_allocations_until_failure = std::numeric_limits<size_t>::max();
 	}
 };
 
 // Decrements a countdown and returns true when it reaches zero. SIZE_MAX disables the countdown.
 bool count_down(size_t& countdown)
 {
-	if (countdown == static_cast<size_t>(-1))
+	if (countdown == std::numeric_limits<size_t>::max())
 	{
 		return false;
 	}
+
 	return countdown-- == 0;
 }
 
@@ -643,7 +644,7 @@ struct throwing_element : test::counted
 
 	~throwing_element()
 	{
-		value = static_cast<size_t>(-1);
+		value = std::numeric_limits<size_t>::max();
 	}
 
 private:
@@ -929,17 +930,17 @@ void check_growing_operation_failure()
 // The move constructor throws once a given number of moves have succeeded.
 struct throwing_move_element : test::counted
 {
-	static inline size_t moves_until_throw = static_cast<size_t>(-1);
+	static inline size_t s_moves_until_throw = std::numeric_limits<size_t>::max();
 
 	size_t value = 0;
 
 	throwing_move_element() = default;
 
-	throwing_move_element(throwing_move_element&& other)
+	throwing_move_element(throwing_move_element&& other) noexcept(false)
 		: test::counted(other)
 		, value(other.value)
 	{
-		if (count_down(moves_until_throw))
+		if (count_down(s_moves_until_throw))
 		{
 			throw std::runtime_error("move");
 		}
@@ -971,9 +972,9 @@ TEST_CASE("vector::pop_back_value leaves the element in place when the move thro
 			vec[i].value = i;
 		}
 
-		throwing_move_element::moves_until_throw = 0;
+		throwing_move_element::s_moves_until_throw = 0;
 		CHECK_THROWS_AS((void)vec.pop_back_value(), std::runtime_error);
-		throwing_move_element::moves_until_throw = static_cast<size_t>(-1);
+		throwing_move_element::s_moves_until_throw = std::numeric_limits<size_t>::max();
 
 		REQUIRE(vec.size() == 3);
 		REQUIRE(std::ranges::equal(values(vec), std::vector<size_t>{ 0, 1, 2 }));
@@ -1107,7 +1108,7 @@ TEMPLATE_LIST_TEST_CASE(
 			REQUIRE(a.resizes == 1);
 			REQUIRE(vec.data() == data);
 			REQUIRE(vec.capacity() > capacity);
-			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), size + 1)));
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(static_cast<size_t>(0), size + 1)));
 		}
 
 		SECTION("insert at the front")
@@ -1120,7 +1121,7 @@ TEMPLATE_LIST_TEST_CASE(
 			REQUIRE(vec[0].value == size);
 			REQUIRE(std::ranges::equal(
 				values(vec) | std::views::drop(1),
-				std::views::iota(size_t(0), size)));
+				std::views::iota(static_cast<size_t>(0), size)));
 		}
 
 		SECTION("reserve")
@@ -1130,7 +1131,7 @@ TEMPLATE_LIST_TEST_CASE(
 			REQUIRE(a.resizes == 1);
 			REQUIRE(vec.data() == data);
 			REQUIRE(vec.capacity() >= capacity + 10);
-			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), size)));
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(static_cast<size_t>(0), size)));
 		}
 
 		SECTION("clear, then reserve")
@@ -1157,7 +1158,7 @@ TEMPLATE_LIST_TEST_CASE(
 			REQUIRE(a.deallocations == 1);
 			REQUIRE(vec.data() != data);
 			REQUIRE(vec.capacity() > capacity);
-			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), size + 1)));
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(static_cast<size_t>(0), size + 1)));
 		}
 
 		REQUIRE(a.allocations - a.deallocations == 1 + other_allocations);
@@ -1221,7 +1222,7 @@ TEMPLATE_LIST_TEST_CASE(
 			{
 				vec.push_back(i);
 			}
-			REQUIRE(std::ranges::equal(values(vec), std::views::iota(size_t(0), capacity + 1)));
+			REQUIRE(std::ranges::equal(values(vec), std::views::iota(static_cast<size_t>(0), capacity + 1)));
 		}
 
 		REQUIRE(!is_local(vec));
@@ -1276,7 +1277,7 @@ void check_layout()
 	}
 	REQUIRE(std::ranges::equal(
 		values(vec),
-		std::views::iota(size_t(0), local_capacity_v<Vector> + 2)));
+		std::views::iota(static_cast<size_t>(0), local_capacity_v<Vector> + 2)));
 }
 
 } // namespace
@@ -1317,8 +1318,8 @@ TEMPLATE_LIST_TEST_CASE(
 		size_t const capacity = vec.capacity();
 		REQUIRE(capacity == local_capacity_v<vector_type> + 10);
 
-		vec.push_back(size_t(0));
-		vec.push_back(size_t(1));
+		vec.push_back(static_cast<size_t>(0));
+		vec.push_back(static_cast<size_t>(1));
 
 		// The new capacity is the new size, or one and a half times the old capacity if larger.
 		auto const expected_capacity = [&](size_t const new_size)

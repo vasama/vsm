@@ -407,19 +407,46 @@ T* _vector_resize(_vector_base<A>& vector, size_t const new_size)
 }
 
 template<typename T, typename A>
-T* _vector_push_back(_vector_base<A>& vector, size_t const count)
+T* _vector_insert_at(_vector_base<A>& vector, size_t const index, size_t const count)
 {
 	size_t const old_size = vector.m_size;
 	size_t const new_size = old_size + count;
 
-	T* const hole = vsm_likely(new_size <= vector.m_capacity)
-		? vector.template _get_ptr<T>() + old_size
-		: _vector_reserve_at<T>(vector, old_size, count);
+	T* hole;
 
-	vsm_vector_annotate(modify, vector, old_size, new_size);
+	if (vsm_likely(new_size <= vector.m_capacity))
+	{
+		vsm_vector_annotate(modify, vector, old_size, new_size);
+
+		T* const ptr = vector.template _get_ptr<T>();
+		T* const pos = ptr + index;
+
+		if (index != old_size)
+		{
+			vsm::uninitialized_relocate_backward(
+				pos,
+				ptr + old_size,
+				ptr + new_size);
+		}
+
+		hole = pos;
+	}
+	else
+	{
+		hole = _vector_reserve_at<T>(vector, index, count);
+
+		vsm_vector_annotate(modify, vector, old_size, new_size);
+	}
+
 	vector.m_size = new_size;
 
 	return hole;
+}
+
+template<typename T, typename A>
+T* _vector_push_back(_vector_base<A>& vector, size_t const count)
+{
+	return _vector_insert_at<T>(vector, vector.m_size, count);
 }
 
 template<typename T>
@@ -433,29 +460,12 @@ void _vector_pop_back(_vector& vector, size_t const count)
 }
 
 template<typename T, typename A>
-T* _vector_insert(_vector_base<A>& vector, T* const pos, size_t const count, bool const stable = true)
+T* _vector_insert(_vector_base<A>& vector, T* const pos, size_t const count)
 {
-	T* const old_ptr = vector.template _get_ptr<T>();
-	size_t const index = static_cast<size_t>(pos - old_ptr);
-
-	size_t const old_size = vector.m_size;
-	size_t const new_size = old_size + count;
-
-	detail::_vector_push_back<T>(vector, count);
-	T* const new_ptr = vector.template _get_ptr<T>();
-	T* const new_pos = new_ptr + index;
-
-	if (index != old_size)
-	{
-		vsm::uninitialized_relocate_backward(
-			new_pos,
-			stable
-				? new_ptr + old_size
-				: new_pos + count,
-			new_ptr + new_size);
-	}
-
-	return new_pos;
+	return _vector_insert_at<T>(
+		vector,
+		static_cast<size_t>(pos - vector.template _get_ptr<T>()),
+		count);
 }
 
 template<typename T>
