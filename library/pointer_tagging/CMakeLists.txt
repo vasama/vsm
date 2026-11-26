@@ -13,7 +13,7 @@ vsm_add_library(
 		include/vsm/tagged_ptr.hpp
 		include/vsm/variant_ptr.hpp
 
-	VISUALIZERS
+	HEADER_VISUALIZERS
 		visualizers/vsm/pointer_tagging.natvis
 
 	HEADER_LINK_LIBRARIES
