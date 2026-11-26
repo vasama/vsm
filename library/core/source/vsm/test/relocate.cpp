@@ -78,7 +78,7 @@ struct throwing_move : test::counted
 	}
 
 	// If the body throws, the counted base is destroyed again.
-	throwing_move(throwing_move&& other)
+	throwing_move(throwing_move&& other) noexcept(false)
 		: test::counted(other)
 		, moves_until_throw(other.moves_until_throw)
 		, value(other.value)
@@ -112,7 +112,7 @@ void check_relocation_failure(Relocate const relocate)
 	{
 		std::construct_at(src + i, moves_until_throw, static_cast<int>(i));
 	}
-	REQUIRE(instance_count.count() == size);
+	REQUIRE(instance_count.count() == static_cast<std::make_signed_t<size_t>>(size));
 
 	CHECK_THROWS_AS(relocate(src, size, out), std::runtime_error);
 

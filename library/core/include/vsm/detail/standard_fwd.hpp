@@ -29,6 +29,8 @@
 #	define vsm_detail_leave_libstdcxx_debug
 #endif
 
+// NOLINTBEGIN(bugprone-std-namespace-modification)
+
 vsm_detail_enter_std
 
 vsm_detail_enter_libstdcxx_debug
@@ -72,3 +74,5 @@ template<typename Key, typename T, typename Compare, typename KeyContainer, type
 class flat_multimap;
 
 vsm_detail_leave_std
+
+// NOLINTEND(bugprone-std-namespace-modification)

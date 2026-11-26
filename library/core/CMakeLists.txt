@@ -55,6 +55,7 @@ vsm_add_library(
 		include/vsm/standard/ranges.hpp
 		include/vsm/standard/stdexcept.hpp
 		include/vsm/standard/string.hpp
+		include/vsm/swap.hpp
 		include/vsm/tag_invoke.hpp
 		include/vsm/type_list.hpp
 		include/vsm/type_traits.hpp
