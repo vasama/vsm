@@ -18,6 +18,7 @@ struct _any_dynamic_destroy_base
 		auto const base = reinterpret_cast<_any_dynamic_destroy_base*>(
 			static_cast<unsigned char*>(context) - sizeof(_any_dynamic_destroy_base));
 
+		// NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
 		base->m_destroy(base);
 	}
 };

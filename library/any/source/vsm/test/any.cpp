@@ -127,12 +127,6 @@ struct counted_adder : test::counted
 	{
 	}
 
-	counted_adder(counted_adder const& other)
-		: test::counted(other)
-		, addend(other.addend)
-	{
-	}
-
 	[[nodiscard]] int add(int const operand) const
 	{
 		return operand + addend;
