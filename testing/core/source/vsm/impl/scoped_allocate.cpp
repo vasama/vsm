@@ -298,14 +298,14 @@ void* test::scoped_allocate_at_least(size_t const min_size, size_t& real_size) n
 	return allocate_1(min_size, std::nullopt, real_size);
 }
 
-void test::scoped_deallocate(void* const user_address) noexcept
+void test::scoped_deallocate(void* const storage) noexcept
 {
-	deallocate_1(user_address, std::nullopt);
+	deallocate_1(storage, std::nullopt);
 }
 
-void test::scoped_deallocate(void* const user_address, size_t const user_size) noexcept
+void test::scoped_deallocate(void* const storage, size_t const size) noexcept
 {
-	deallocate_1(user_address, user_size);
+	deallocate_1(storage, size);
 }
 
 void test::scoped_deallocate_all() noexcept
