@@ -14,22 +14,14 @@ function(vsm_add_cmake)
 
 	vsm_detail_add_directory_files(cmake_scripts "${script_files}")
 
-	get_property(
-		"install"
-		DIRECTORY "${PROJECT_SOURCE_DIR}"
-		PROPERTY vsm_detail_install_cmake_scripts
-	)
-
-	if("${install}" STREQUAL "install-NOTFOUND")
-		set_property(
-			DIRECTORY "${PROJECT_SOURCE_DIR}"
-			PROPERTY vsm_detail_install_cmake_scripts ""
-		)
-
-		install(FILES "${script_files}" DESTINATION "cmake")
+	if(DEFINED VSM_OPT_PLATFORM)
+		if(NOT "x${CMAKE_SYSTEM_NAME}" STREQUAL "x${VSM_OPT_PLATFORM}")
+			return()
+		endif()
 	endif()
 
-	if("${VSM_OPT_FORCE_INCLUDE}")
+	install(FILES ${script_files} DESTINATION "cmake")
+	if(DEFINED VSM_OPT_FORCE_INCLUDE)
 		include("${CMAKE_CURRENT_SOURCE_DIR}/${VSM_OPT_FORCE_INCLUDE}")
 	endif()
 endfunction()

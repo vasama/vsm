@@ -221,7 +221,7 @@ macro(vsm_detail_conf_parse type user_keywords)
 		list(TRANSFORM VSM_OPT_UNPARSED_ARGUMENTS APPEND "\n")
 		string(JOIN "" VSM_OPT_UNPARSED_ARGUMENTS ${VSM_OPT_UNPARSED_ARGUMENTS})
 
-		message(SEND_ERROR "vsm_configure: unrecognized arguments:\n${VSM_OPT_UNPARSED_ARGUMENTS}")
+		message(SEND_ERROR "unrecognized arguments:\n${VSM_OPT_UNPARSED_ARGUMENTS}")
 	endif()
 endmacro()
 
@@ -339,8 +339,8 @@ endfunction()
 # Use PLATFORM Windows|Linux|Darwin|... to set platform constraints.
 function(vsm_configure name)
 	get_target_property(target_type ${name} vsm_detail_target_type)
-	if("${target_type}" STREQUAL "type-NOTFOUND")
-		message(SEND_ERROR "Target '${target}' was not defined using vsm_add_xxx")
+	if("${target_type}" STREQUAL "target_type-NOTFOUND")
+		message(SEND_ERROR "Target '${name}' was not defined using vsm_add_xxx")
 		return()
 	endif()
 

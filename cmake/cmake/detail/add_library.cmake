@@ -17,7 +17,6 @@ set(vsm_detail_conf_keywords_for_lib
 
 	N-INTERNAL_LINK_LIBRARIES
 
-	1-OUTPUT_NAME
 	N-PROPERTIES
 )
 
@@ -27,6 +26,7 @@ function(vsm_add_library name)
 		0-INTERNAL
 		0-OBJECT_LIBRARY
 		0-COMPILED_LIBRARY
+		1-OUTPUT_NAME
 	)
 
 	vsm_detail_conf_parse(lib "${keywords}" ${ARGN})
@@ -58,6 +58,10 @@ function(vsm_add_library name)
 
 	if(VSM_OPT_OBJECT_LIBRARY)
 		install(TARGETS "${target}" OBJECTS DESTINATION "obj")
+	endif()
+
+	if(DEFINED VSM_OPT_OUTPUT_NAME)
+		set_target_properties("${target}" PROPERTIES OUTPUT_NAME "${VSM_OPT_OUTPUT_NAME}")
 	endif()
 
 	set(vsm_detail_conf_public "${public_keyword}")

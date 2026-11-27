@@ -15,7 +15,7 @@ function(vsm_detail_read_package_info package_path out_package_name out_requirem
 				ERROR_VARIABLE json_error
 				GET "${package_info}" "package")
 
-			if("${package}" STREQUAL "" AND NOT "${layer_package_name}" STREQUAL "package-NOTFOUND")
+			if("${package_name}" STREQUAL "" AND NOT "${layer_package_name}" STREQUAL "package-NOTFOUND")
 				set(package_name "${layer_package_name}")
 			endif()
 
@@ -115,7 +115,7 @@ function(vsm_define_package name)
 			string(
 				JSON requirement_find_package_type
 				ERROR_VARIABLE json_error
-				GET "${requirement}" "find_package")
+				TYPE "${requirement}" "find_package")
 
 			if("${requirement_find_package_type}" STREQUAL "NULL")
 				continue()
@@ -170,13 +170,14 @@ function(vsm_add_cmake_package_setup)
 			file(READ "${OPT_INCLUDE}" include_content)
 			file(APPEND "${setup_file}" "${include_content}")
 		endif()
-	endif()
-	file(APPEND "${setup_file}" ${OPT_CONTENT})
 
-	set(setup_root "${PROJECT_BINARY_DIR}/${package_name}-setup.cmake")
-	if(NOT EXISTS "${setup_root}")
-		file(WRITE "${setup_root}" "")
-		install(FILES "${setup_root}" DESTINATION "cmake")
+		set(setup_root "${PROJECT_BINARY_DIR}/${package_name}-setup.cmake")
+		if(NOT EXISTS "${setup_root}")
+			file(WRITE "${setup_root}" "")
+			install(FILES "${setup_root}" DESTINATION "cmake")
+		endif()
+		file(APPEND "${setup_root}" "include(\"\${CMAKE_CURRENT_LIST_DIR}/${package_name}-setup/${OPT_NAME}.cmake\")\n")
 	endif()
-	file(APPEND "${setup_root}" "include(\"\${CMAKE_CURRENT_LIST_DIR}/${package_name}-setup/${OPT_NAME}.cmake\")\n")
+
+	file(APPEND "${setup_file}" ${OPT_CONTENT})
 endfunction()

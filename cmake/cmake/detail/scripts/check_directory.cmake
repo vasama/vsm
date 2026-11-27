@@ -18,7 +18,7 @@ function(find_unused_files directory file_set)
 	file(
 		GLOB_RECURSE files
 		RELATIVE "${DIRTEST_SOURCE_DIR}"
-		"${DIRTEST_SOURCE_DIR}/${directory}/**/*")
+		"${DIRTEST_SOURCE_DIR}/${directory}/*")
 
 	load_file_set(configured_files "${file_set}")
 	list(REMOVE_ITEM files ${configured_files})

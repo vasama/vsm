@@ -43,8 +43,12 @@ function(vsm_add_fuzz_test subject_keyword subject)
 
 	if(DEFINED VSM_OPT_DICTIONARY)
 		if(BUILD_FUZZ_TESTING)
-			cmake_path(ABSOLUTE_PATH VSM_OPT_DICTIONARY NORMALIZE)
-			list(APPEND test_options "-dict=${VSM_OPT_DICTIONARY}")
+			cmake_path(
+				ABSOLUTE_PATH VSM_OPT_DICTIONARY
+				NORMALIZE
+				OUTPUT_VARIABLE dictionary_path)
+
+			list(APPEND test_options "-dict=${dictionary_path}")
 		endif()
 
 		vsm_detail_add_directory_files("ignored" "${VSM_OPT_DICTIONARY}")
@@ -56,12 +60,12 @@ function(vsm_add_fuzz_test subject_keyword subject)
 
 			if(EXISTS "${test_input_file}")
 				if(IS_DIRECTORY "${test_input_file}")
-					message(SEND_ERROR "Fuzz test input is a directory: '${}'")
+					message(SEND_ERROR "Fuzz test input is a directory: '${test_input_file}'")
 				else()
 					list(APPEND test_input_files "${test_input_file}")
 				endif()
 			else()
-				message(SEND_ERROR "Fuzz test input does not exist: '${}'")
+				message(SEND_ERROR "Fuzz test input does not exist: '${test_input_file}'")
 			endif()
 		endforeach()
 

@@ -7,13 +7,13 @@ set(vsm_detail_conf_keywords_for_exe
 	N-SOURCE_VISUALIZERS
 
 	N-PROPERTIES
-	1-OUTPUT_NAME
 )
 
 function(vsm_add_executable name)
 	set(keywords
 
 		0-INTERNAL
+		1-OUTPUT_NAME
 	)
 
 	vsm_detail_conf_parse(exe "${keywords}" ${ARGN})
@@ -25,7 +25,7 @@ function(vsm_add_executable name)
 	set(executable_name "${target}")
 	if(DEFINED VSM_OPT_OUTPUT_NAME)
 		set(executable_name "${VSM_OPT_OUTPUT_NAME}")
-		set_target_properties(${target} PROPERTIES OUTPUT_NAME "${VSM_OPT_OUTPUT_NAME}")
+		set_target_properties("${target}" PROPERTIES OUTPUT_NAME "${VSM_OPT_OUTPUT_NAME}")
 	endif()
 
 	if(NOT VSM_OPT_INTERNAL)
