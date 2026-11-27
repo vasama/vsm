@@ -2,6 +2,7 @@
 
 #include <vsm/algorithm/remove_unstable.hpp>
 #include <vsm/allocator.hpp>
+#include <vsm/platform.h>
 #include <vsm/relocate.hpp>
 #include <vsm/sanitizer/address.h>
 #include <vsm/standard/stdexcept.hpp>
@@ -110,12 +111,27 @@ struct _vector_base
 	: _vector_allocator<A>
 	, _vector
 {
-	// The storage must be laid out directly after _vector. An over-aligned allocator would
-	// interfere with this placement due to the introduction of additional padding.
-	static_assert(alignof(A) <= alignof(_vector), "over-aligned allocators are not supported");
-
 	using _vector_allocator<A>::_vector_allocator;
 };
+
+// Unlike MSVC, Clang-CL does not apply the empty base optimization to a base class made empty by
+// [[msvc::no_unique_address]]. Instead, Clang-CL stores an empty allocator as a trailing member,
+// which in turn MSVC would not fit into the tail of _vector.
+#if vsm_compiler_clang && vsm_microsoft_abi
+template<typename A>
+	requires std::is_empty_v<A>
+struct _vector_base<A> : _vector
+{
+	vsm_no_unique_address A m_allocator;
+
+	_vector_base() = default;
+
+	explicit _vector_base(any_cvref_of<A> auto&& allocator)
+		: m_allocator(vsm_forward(allocator))
+	{
+	}
+};
+#endif
 
 template<typename T, typename A, size_t Capacity>
 class _vector_storage
@@ -720,6 +736,12 @@ class small_vector_base : detail::_vector_base<Allocator>
 	static_assert(
 		alignof(T) <= alignof(std::max_align_t),
 		"over-aligned elements are not yet supported");
+
+	// The storage must be laid out directly after _vector. An over-aligned allocator would
+	// interfere with this placement due to the introduction of additional padding.
+	static_assert(
+		alignof(Allocator) <= alignof(detail::_vector),
+		"over-aligned allocators are not supported");
 
 public:
 	using value_type                    = T;
