@@ -2,6 +2,7 @@
 
 #include <vsm/testing/allocator.hpp>
 #include <vsm/testing/instance_counter.hpp>
+#include <vsm/testing/optimization.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -129,9 +130,6 @@ TEST_CASE("function can be move assigned", "[function]")
 	CHECK(scope.live_allocation_count() == 0);
 }
 
-// Volatile so that the optimizer cannot prove the copy constructor never returns.
-volatile bool throwing_copy_adder_throws = true;
-
 struct throwing_copy_adder : test::counted
 {
 	int x;
@@ -145,7 +143,7 @@ struct throwing_copy_adder : test::counted
 		: test::counted(other)
 		, x(other.x)
 	{
-		if (throwing_copy_adder_throws)
+		if (test::optimization_barrier(true))
 		{
 			throw std::runtime_error("copy");
 		}
