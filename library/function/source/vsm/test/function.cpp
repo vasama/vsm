@@ -129,6 +129,9 @@ TEST_CASE("function can be move assigned", "[function]")
 	CHECK(scope.live_allocation_count() == 0);
 }
 
+// Volatile so that the optimizer cannot prove the copy constructor never returns.
+volatile bool throwing_copy_adder_throws = true;
+
 struct throwing_copy_adder : test::counted
 {
 	int x;
@@ -142,7 +145,10 @@ struct throwing_copy_adder : test::counted
 		: test::counted(other)
 		, x(other.x)
 	{
-		throw std::runtime_error("copy");
+		if (throwing_copy_adder_throws)
+		{
+			throw std::runtime_error("copy");
+		}
 	}
 
 	int operator()(int const y) const
