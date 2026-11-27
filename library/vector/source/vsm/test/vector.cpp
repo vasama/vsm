@@ -1226,9 +1226,9 @@ TEMPLATE_LIST_TEST_CASE(
 		}
 
 		REQUIRE(!is_local(vec));
-		REQUIRE(scope.get_allocation_count() == 1);
+		REQUIRE(scope.live_allocation_count() == 1);
 	}
-	REQUIRE(scope.get_allocation_count() == 0);
+	REQUIRE(scope.live_allocation_count() == 0);
 	REQUIRE(instance_count.empty());
 }
 
@@ -1293,7 +1293,7 @@ TEST_CASE("vector adds layout padding only where needed", "[container][vector]")
 	static_assert(sizeof(vector<int, arena_allocator>) == 32);
 	static_assert(sizeof(small_vector<int, 4, arena_allocator>) == 40);
 
-	using element_type = aligned_element<std::max_align_t>;
+	using element_type = aligned_element<alignof(std::max_align_t)>;
 
 	// The layout itself is checked by static assertions in small_vector.
 	check_layout<small_vector<element_type, 0>>();

@@ -24,6 +24,5 @@ vsm_add_library(
 		source/vsm/test/vector.cpp
 
 	TEST_LINK_LIBRARIES
-		vsm::testing::allocator
 		vsm::testing::core
 )
