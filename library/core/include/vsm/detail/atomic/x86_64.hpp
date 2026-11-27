@@ -46,7 +46,7 @@ class atomic_ref_base
 // LLVM produces bad code for cmpxchg16b in some cases:
 // https://github.com/llvm/llvm-project/issues/119959
 #if vsm_compiler_clang
-#	if vsm_clang_version < vsm_make_clang_version(20, 1, 3)
+#	if vsm_clang_version < 20'01'03
 #		define vsm_detail_atomic_inline vsm_never_inline
 #	else
 #		define vsm_detail_atomic_inline

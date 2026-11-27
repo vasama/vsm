@@ -2,6 +2,8 @@
 
 // NOLINTBEGIN(modernize-macro-to-enum)
 
+#define vsm_msvc_version (_MSC_VER * 100)
+
 #define vsm_msvc_warning(...) __pragma(warning(__VA_ARGS__))
 
 #define vsm_always_inline __forceinline

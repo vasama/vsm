@@ -1,4 +1,5 @@
 #include <vsm/allocator.hpp>
+#include <vsm/platform.h>
 #include <vsm/testing/allocator.hpp>
 #include <vsm/testing/instance_counter.hpp>
 
@@ -6,6 +7,11 @@
 
 #include <new>
 #include <stdexcept>
+
+// GCC may incorrectly report placement operator templates new and delete as mismatched.
+#if vsm_compiler_gcc && vsm_gcc_version < 15'03'00
+vsm_gcc_diagnostic(ignored "-Wmismatched-new-delete")
+#endif
 
 using namespace vsm;
 

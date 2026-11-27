@@ -5,6 +5,8 @@
 // NOLINTBEGIN(readability-use-concise-preprocessor-directives)
 // NOLINTBEGIN(modernize-macro-to-enum)
 
+#define vsm_compiler_version(major, minor, patch) ((major) * 10000 + (minor) * 100 + (patch))
+
 #if defined(__clang__)
 #	define vsm_compiler clang
 #	define vsm_compiler_clang 1
