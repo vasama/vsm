@@ -11,6 +11,7 @@ vsm_add_library(
 		include/vsm/testing/allocator.hpp
 		include/vsm/testing/dependent_context.hpp
 		include/vsm/testing/instance_counter.hpp
+		include/vsm/testing/optimization.hpp
 		include/vsm/testing/scoped_allocate.hpp
 
 	SOURCES
