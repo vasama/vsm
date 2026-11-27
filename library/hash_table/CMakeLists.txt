@@ -25,7 +25,6 @@ vsm_add_library(
 		visualizers/vsm/hash_table.natvis
 
 	SOURCES
-		source/vsm/impl/array_table.cpp
 		source/vsm/impl/swiss_table.cpp
 
 	HEADER_LINK_LIBRARIES

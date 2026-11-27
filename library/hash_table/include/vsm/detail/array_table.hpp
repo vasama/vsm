@@ -111,14 +111,10 @@ struct _array_table_bucket
 };
 
 template<typename I>
-_array_table_bucket<I> const _array_table_empty_bucket =
+inline constexpr _array_table_bucket<I> _array_table_empty_bucket =
 {
 	.index = std::numeric_limits<I>::max()
 };
-
-extern template _array_table_bucket<uint_least16_t> const _array_table_empty_bucket<uint_least16_t>;
-extern template _array_table_bucket<uint_least32_t> const _array_table_empty_bucket<uint_least32_t>;
-extern template _array_table_bucket<size_t> const _array_table_empty_bucket<size_t>;
 
 
 template<size_t Size>
