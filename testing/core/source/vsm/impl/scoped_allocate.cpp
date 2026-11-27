@@ -9,6 +9,12 @@
 #include <cassert>
 #include <cstring>
 
+#ifdef NDEBUG
+#	define vsm_assert(...) ((void)sizeof(__VA_ARGS__))
+#else
+#	define vsm_assert(...) (assert(__VA_ARGS__))
+#endif
+
 #if __SANITIZE_ADDRESS__
 #	define vsm_has_address_sanitizer 1
 #else
@@ -122,7 +128,7 @@ static void check_canary(void const* const data, size_t const size)
 			end,
 			[](auto const x) { return x != canary_value; });
 
-		assert(it == end);
+		vsm_assert(it == end);
 #endif
 	}
 }
@@ -183,7 +189,7 @@ static void* allocate_1(
 		/* real_size: */ user_size,
 		/* allocated: */ true);
 
-	assert(inserted);
+	vsm_assert(inserted);
 
 	++scope->total_allocation_count;
 	scope->total_allocation_size += user_size;
@@ -200,7 +206,7 @@ static allocation_map::iterator deallocate_2(
 	allocation_map::iterator iterator)
 {
 	allocation_info& info = iterator->second;
-	assert(info.allocated);
+	vsm_assert(info.allocated);
 
 	void* const user_address = iterator->first;
 	size_t const user_size = info.real_size;
@@ -262,12 +268,12 @@ static void deallocate_1(void* const user_address, std::optional<size_t> const u
 	auto const it = scope->map.find(user_address);
 
 	// Only allocations of the innermost scope may be deallocated.
-	assert(it != scope->map.end());
+	vsm_assert(it != scope->map.end());
 
 	if (user_size)
 	{
-		assert(user_size >= it->second.user_size);
-		assert(user_size <= it->second.real_size);
+		vsm_assert(user_size >= it->second.user_size);
+		vsm_assert(user_size <= it->second.real_size);
 	}
 
 	(void)deallocate_2(scope, it);
@@ -311,8 +317,8 @@ void test::scoped_deallocate_all() noexcept
 			: std::next(it);
 	}
 
-	assert(scope->live_allocation_count == 0);
-	assert(scope->live_allocation_size == 0);
+	vsm_assert(scope->live_allocation_count == 0);
+	vsm_assert(scope->live_allocation_size == 0);
 }
 
 
@@ -327,7 +333,7 @@ allocation_scope::~allocation_scope()
 {
 	auto const scope = static_cast<allocation_scope_info*>(m_scope);
 
-	assert(scope->prev != nullptr);
+	vsm_assert(scope->prev != nullptr);
 	g_current_scope = scope->prev;
 
 	for (auto const& [user_address, info] : scope->map)
