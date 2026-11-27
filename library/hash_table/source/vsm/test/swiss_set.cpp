@@ -1,6 +1,7 @@
 #include <vsm/swiss_set.hpp>
 
 #include <vsm/test/iteration_count.hpp>
+#include <vsm/testing/allocator.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -431,34 +432,16 @@ TEMPLATE_LIST_TEST_CASE(
 
 namespace {
 
-// Fails every allocation, recording the requested size.
-struct recording_failing_allocator
-{
-	static inline size_t s_requested_size = 0;
-
-	[[nodiscard]] allocation allocate(
-		size_t const min_size,
-		[[maybe_unused]] size_t const max_size) const noexcept
-	{
-		s_requested_size = min_size;
-		return allocation(nullptr);
-	}
-
-	void deallocate([[maybe_unused]] allocation const allocation) const noexcept
-	{
-	}
-};
-
 template<typename Set>
 void check_max_size_storage()
 {
+	test::allocation_scope const scope({ .max_live_allocation_count = 0 });
 	Set set;
 
-	recording_failing_allocator::s_requested_size = 0;
 	CHECK_THROWS_AS(set.reserve(set.max_size()), std::bad_alloc);
 
 	// The storage size does not overflow: it holds at least max_size() elements.
-	CHECK(recording_failing_allocator::s_requested_size / sizeof(typename Set::value_type) >= set.max_size());
+	CHECK(scope.last_requested_size() / sizeof(typename Set::value_type) >= set.max_size());
 }
 
 } // namespace
@@ -469,11 +452,11 @@ TEST_CASE(
 {
 	SECTION("1 byte elements")
 	{
-		check_max_size_storage<swiss_set<char, default_key_selector, recording_failing_allocator>>();
+		check_max_size_storage<swiss_set<char, default_key_selector, test::allocator>>();
 	}
 
 	SECTION("1024 byte elements")
 	{
-		check_max_size_storage<swiss_set<std::array<char, 1024>, default_key_selector, recording_failing_allocator>>();
+		check_max_size_storage<swiss_set<std::array<char, 1024>, default_key_selector, test::allocator>>();
 	}
 }
