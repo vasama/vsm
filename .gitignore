@@ -1,4 +1,1 @@
 build/
-cmake/build/
-library/*/build/
-testing/*/build/
