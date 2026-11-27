@@ -52,9 +52,9 @@ TEST_CASE("function", "[function]")
 		}
 
 		REQUIRE(f(42) == 49);
-		REQUIRE(scope.get_allocation_count() == expected_allocation_count);
+		REQUIRE(scope.live_allocation_count() == expected_allocation_count);
 	}
-	REQUIRE(scope.get_allocation_count() == 0);
+	REQUIRE(scope.live_allocation_count() == 0);
 }
 
 struct counted_adder : test::counted
@@ -116,7 +116,7 @@ TEST_CASE("function can be move assigned", "[function]")
 
 		// The previous target was destroyed.
 		CHECK(count.count() == (source_kind != kind::empty ? 1 : 0));
-		CHECK(scope.get_allocation_count() == (source_kind == kind::dynamic ? 1 : 0));
+		CHECK(scope.live_allocation_count() == (source_kind == kind::dynamic ? 1 : 0));
 
 		function_type moved = vsm_move(target);
 		CHECK(!target);
@@ -126,7 +126,7 @@ TEST_CASE("function can be move assigned", "[function]")
 		}
 	}
 	CHECK(count.count() == 0);
-	CHECK(scope.get_allocation_count() == 0);
+	CHECK(scope.live_allocation_count() == 0);
 }
 
 struct throwing_copy_adder : test::counted

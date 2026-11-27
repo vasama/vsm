@@ -9,11 +9,6 @@
 			"version": "0.1"
 		},
 		{
-			"package": "vsm.testing.allocator",
-			"version": "0.1",
-			"configs": "test-library"
-		},
-		{
 			"package": "vsm.testing.core",
 			"version": "0.1",
 			"configs": "test-library"

@@ -27,6 +27,5 @@ vsm_add_library(
 		source/vsm/test/inplace_function.cpp
 
 	TEST_LINK_LIBRARIES
-		vsm::testing::allocator
 		vsm::testing::core
 )
