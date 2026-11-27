@@ -45,5 +45,5 @@ vsm_add_library(
 		source/vsm/test/swiss_table.cpp
 
 	TEST_LINK_LIBRARIES
-		vsm::testing::allocator
+		vsm::testing::core
 )
