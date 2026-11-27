@@ -192,7 +192,12 @@ TEMPLATE_LIST_TEST_CASE(
 
 	struct bytes
 	{
+#if __INTELLISENSE__
+		// https://developercommunity.visualstudio.com/t/C-IntelliSense-fails-for-the-whole-fil/11188273
+		unsigned char data[1];
+#else
 		unsigned char data[sizeof(map_type)];
+#endif
 	};
 
 	// The largest count exceeds the local capacity, so that the table grows out of its local
