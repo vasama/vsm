@@ -16,6 +16,10 @@
 #	define vsm_compiler_gnu 0
 #endif
 
+#ifndef vsm_microsoft_abi
+#	define vsm_microsoft_abi 0
+#endif
+
 #ifndef vsm_gnu_diagnostic
 #	define vsm_gnu_diagnostic(...)
 #endif
