@@ -22,5 +22,5 @@ vsm_add_library(vsm::allocator
 		source/vsm/test/any_monotonic_allocator.cpp
 
 	TEST_LINK_LIBRARIES
-		vsm::testing::allocator
+		vsm::testing::core
 )
