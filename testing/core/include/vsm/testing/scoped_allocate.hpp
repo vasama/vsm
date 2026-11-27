@@ -66,6 +66,8 @@ public:
 
 	[[nodiscard]] size_t live_allocation_count() const;
 	[[nodiscard]] size_t live_allocation_size() const;
+
+	[[nodiscard]] size_t last_requested_size() const;
 };
 
 } // namespace vsm::test

@@ -89,6 +89,8 @@ struct allocation_scope_info
 	size_t live_allocation_count = 0;
 	size_t live_allocation_size = 0;
 
+	size_t last_requested_size = 0;
+
 	allocation_map map;
 };
 
@@ -154,6 +156,8 @@ static void* allocate_1(
 	size_t& out_real_size) noexcept
 {
 	auto const scope = g_current_scope;
+
+	scope->last_requested_size = min_user_size;
 
 	if (scope->live_allocation_count >= scope->options.max_live_allocation_count ||
 		scope->live_allocation_size >= scope->options.max_live_allocation_size)
@@ -393,6 +397,11 @@ size_t allocation_scope::live_allocation_count() const
 size_t allocation_scope::live_allocation_size() const
 {
 	return static_cast<allocation_scope_info*>(m_scope)->live_allocation_size;
+}
+
+size_t allocation_scope::last_requested_size() const
+{
+	return static_cast<allocation_scope_info*>(m_scope)->last_requested_size;
 }
 
 // NOLINTEND(bugprone-exception-escape)
